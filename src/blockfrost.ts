@@ -1,13 +1,34 @@
 /**
- * Optional Blockfrost client (free-tier key) — only used for:
- *  - CBOR-by-hash fallback when Koios coverage is empty (Koios /tx_cbor is partial)
+ * Optional Blockfrost-compatible provider client (key required) — used only for:
+ *  - CBOR-by-hash fallback when Koios /tx_cbor coverage is empty
  *  - mempool pending checks in `status` (Koios has no mempool endpoint)
- * Endpoints: GET /txs/{hash}/cbor, GET /mempool/{hash} (200 = pending, 404 = gone).
+ *
+ * ⚠ blockfrost.io IS SHUTTING DOWN (official announcement, Dec 1 2026): maintenance
+ * mode since then; Preview closed Dec 15 2026; Preprod+IPFS close Dec 30 2026;
+ * Mainnet closes Jan 31 2027. Recommended successor: **Demeter by TxPipe** — a
+ * Blockfrost-compatible REST API (same paths/params/response bodies, `project_id`
+ * auth) served by Dolos, with a free tier (5 req/s, ~430k req/day):
+ *   https://{cardano-mainnet|cardano-preprod|cardano-preview}.blockfrost-m1.dmtr.host/api/v0
+ * Demeter's official docs DO serve /mempool/{hash} and /utils/txs/evaluate (some
+ * press claims said otherwise — official docs win). Documented Demeter caveats:
+ * just-submitted txs can answer 404 on /mempool/{hash} for a few seconds (poll,
+ * don't trust one read); /txs/{hash} indexing can lag up to ten minutes; IPFS,
+ * webhooks and /metrics are not served.
+ *
+ * Default base = Demeter. Legacy blockfrost.io keys (valid until Jan 31 2027) or any
+ * other Blockfrost-compatible host: pass --provider-base / TX_DOCTOR_PROVIDER_BASE.
  * Key via --blockfrost or BLOCKFROST_PROJECT_ID. Never required for core paths.
  */
 import type { Network } from "./types.js";
 
-const BASES: Record<Network, string> = {
+// Host pattern per official Demeter docs: https://{cardano-mainnet|cardano-preprod|cardano-preview}.blockfrost-m1.dmtr.host/api/v0
+const DEMETER_BASES: Record<Network, string> = {
+  mainnet: "https://cardano-mainnet.blockfrost-m1.dmtr.host/api/v0",
+  preprod: "https://cardano-preprod.blockfrost-m1.dmtr.host/api/v0",
+  preview: "https://cardano-preview.blockfrost-m1.dmtr.host/api/v0",
+};
+
+export const LEGACY_BLOCKFROST_BASES: Record<Network, string> = {
   mainnet: "https://cardano-mainnet.blockfrost.io/api/v0",
   preprod: "https://cardano-preprod.blockfrost.io/api/v0",
   preview: "https://cardano-preview.blockfrost.io/api/v0",
@@ -20,7 +41,7 @@ export class BlockfrostClient {
   constructor(
     private readonly network: Network,
     private readonly key: string,
-    private readonly base: string = BASES[network],
+    private readonly base: string = DEMETER_BASES[network],
   ) {}
 
   private async get(path: string): Promise<Response> {
@@ -30,12 +51,25 @@ export class BlockfrostClient {
     });
   }
 
-  /** Raw CBOR hex for a tx hash; null when Blockfrost has no record (404).
+  private authHint(status: number): string {
+    if (status === 401 || status === 403) {
+      return (
+        " — key rejected: this client defaults to Demeter (the Blockfrost successor, " +
+        "console.demeter.run). A legacy blockfrost.io key works only until 2027-01-31 and " +
+        `needs --provider-base ${LEGACY_BLOCKFROST_BASES[this.network]}`
+      );
+    }
+    return "";
+  }
+
+  /** Raw CBOR hex for a tx hash; null when the provider has no record (404).
    *  Defends against both hex-text and raw-bytes response encodings. */
   async txCbor(hash: string): Promise<string | null> {
     const r = await this.get(`/txs/${hash}/cbor`);
     if (r.status === 404) return null;
-    if (!r.ok) throw new Error(`Blockfrost /txs/${hash}/cbor -> HTTP ${r.status}`);
+    if (!r.ok) {
+      throw new Error(`Provider /txs/${hash}/cbor -> HTTP ${r.status}${this.authHint(r.status)}`);
+    }
     const text = (await r.text()).trim();
     if (HEX.test(text) && text.length % 2 === 0) return text.toLowerCase();
     // Raw bytes response: convert to hex.
@@ -43,11 +77,15 @@ export class BlockfrostClient {
     return buf.length > 0 ? buf.toString("hex") : null;
   }
 
-  /** true while the tx is in the mempool (HTTP 200); false once it left (HTTP 404). */
+  /** true while the tx is in the provider's mempool view (HTTP 200); false once it
+   *  left the view (HTTP 404). Caveat (Demeter docs): just-submitted txs can answer
+   *  404 for a few seconds — poll rather than trusting a single read. */
   async mempoolPending(hash: string): Promise<boolean> {
     const r = await this.get(`/mempool/${hash}`);
     if (r.status === 404) return false;
-    if (!r.ok) throw new Error(`Blockfrost /mempool/${hash} -> HTTP ${r.status}`);
+    if (!r.ok) {
+      throw new Error(`Provider /mempool/${hash} -> HTTP ${r.status}${this.authHint(r.status)}`);
+    }
     return true;
   }
 }

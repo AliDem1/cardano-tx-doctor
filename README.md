@@ -19,8 +19,8 @@ npm install
 npx tsx src/cli.ts --help
 ```
 
-Node ≥ 20.8. **No API keys required** (an optional free Blockfrost key adds mempool
-checks + a CBOR-by-hash fallback).
+Node ≥ 20.8. **No API keys required** (an optional provider key — Demeter free tier by
+default — adds mempool checks + a CBOR-by-hash fallback).
 
 ## Commands
 
@@ -31,7 +31,9 @@ cardano-tx-doctor evaluate <tx.cbor|file|txHash>       # node-verified phase-2 (
 ```
 
 Options: `--network mainnet|preprod|preview` (default mainnet) · `--json` (stable
-verdict contract for agents/CI) · `--blockfrost <key>` (free tier).
+verdict contract for agents/CI) · `--blockfrost <key>` (Blockfrost-compatible provider —
+**Demeter free tier by default**) · `--provider-base <url>` (provider host override, e.g.
+legacy blockfrost.io until 2027-01-31).
 
 Exit codes: `0` pass/confirmed · `1` findings / verdict fail/unknown · `2` tool error.
 
@@ -80,6 +82,20 @@ tool then returns an honest `unknown` verdict instead of a misleading one. Budge
 checks for historical txs need a devnet (`yaci-devkit`) or a full-node evaluator —
 planned for the V2 CI suite. Draft transactions (the endpoint's documented use case)
 evaluate normally.
+
+## Provider & infrastructure note (Dec 2026)
+
+**blockfrost.io is shutting down** (official announcement, Dec 1 2026): Preview closed
+Dec 15 (live-verified: the legacy host already answers `410 Gone`), Preprod+IPFS close
+Dec 30 2026, Mainnet closes Jan 31 2027. The official successor is **Demeter by TxPipe**
+— a Blockfrost-compatible API (same paths/params/bodies, `project_id` auth) with a free
+tier (5 req/s, ~430k req/day). This tool therefore defaults its optional key paths to
+Demeter; `--provider-base` still accepts legacy blockfrost.io hosts until Jan 31 2027.
+
+**The core never depended on Blockfrost**: everything keyless runs on Koios (verified
+current). Carried-over caveats: provider mempool views can lag seconds for
+just-submitted txs (poll, don't trust one read), and Demeter's `/txs/{hash}` indexing
+can lag up to ten minutes.
 
 ## Safety
 

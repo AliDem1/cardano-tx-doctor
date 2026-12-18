@@ -31,7 +31,7 @@ answer "why?" and "what now?":
 | Mesh 2.0 [TxEmulator](https://meshjs.dev/apis/txbuilder/testing) / TxTester / typed build errors (1k dl/mo) | Build-time typed errors, in-test emulation, snapshot seeding | Only covers txs **you build with Mesh, inside your tests** — not post-hoc diagnosis of real-world txs |
 | [utxray](https://github.com/cauu/utxray) | Agent-first contract quality gate | Rust, 0★, stale (last push Jul 2026) |
 | SwiftCardanoTxValidator | 15 phase-1 rules + hints, structured errors | Swift-only |
-| Blockfrost/Demeter `/utils/txs/evaluate`, `/mempool/{hash}` | Hosted evaluation + mempool checks | Requires registered/paid key; raw API — no explanations, triage, or CLI |
+| Demeter (Blockfrost-compatible) `/utils/txs/evaluate`, `/mempool/{hash}` | Hosted evaluation + mempool checks | Requires a provider account (Demeter free tier: 5 req/s, ~430k/day); raw API — no explanations, triage, or CLI. Note: blockfrost.io itself shuts down Jan 31 2027 |
 | Ogmios (BYO node) | `evaluateTransaction`, node-accurate submit errors | Requires running a node |
 
 **Our lane (complementary, not competing):** a human + CI **CLI** for **post-hoc diagnosis of
@@ -49,7 +49,7 @@ cardano-debug-mcp lacks.
 2. `explain <cbor|file|hash>` — phase-1 static suite with node-aligned codes, exact shortfalls (fee, min-ADA, value), plain-English hints, retryable/fatal triage.
 3. `evaluate <cbor|hash>` — node-faithful phase-2 via Koios→Ogmios `evaluateTransaction`: per-validator budgets vs protocol limits, script errors.
 4. `--json` everywhere + stable exit codes (CI/agents).
-5. Keyless-first on mainnet/preprod/preview; optional Blockfrost key only for mempool + CBOR-by-hash fallback.
+5. Keyless-first on mainnet/preprod/preview; optional Blockfrost-compatible provider key (Demeter by default) only for mempool + CBOR-by-hash fallback.
 6. Zero wallet access, zero submission — the tool never sees keys.
 
 **Non-goals (MVP)**
@@ -69,8 +69,9 @@ cardano-debug-mcp lacks.
 | `/epoch_params` → `min_fee_a=44, min_fee_b=155381, max_tx_size=16384`, era Conway, protocol 11.0.0 | live |
 | `POST /api/v1/ogmios` forwards Ogmios v6 JSON-RPC **keyless**: `queryNetwork/tip` ✓; `queryLedgerState/protocolParameters` → Conway params: `minFeeCoefficient=44`, `minFeeConstant=155381` lovelace, `minUtxoDepositCoefficient=4310`, `minUtxoDepositConstant=0`, `maxTransactionSize=16384`, `minFeeReferenceScripts={base:15, range:25600, multiplier:1.2}`, `plutusCostModels` | live probes |
 | `/ogmios evaluateTransaction` is forwarded keyless; malformed CBOR → structured era-aware error (per-era messages: conway/babbage/alonzo/dijkstra) — a real Ogmios v6 backend, i.e. **node-faithful evaluation without running a node** | live probe (junk CBOR `84a400808080f5f5`) |
-| ⚠ `/tx_cbor` returned `200 []` for the probed mainnet tx — CBOR-by-hash availability unproven. Fallbacks: Blockfrost free-key `/txs/{hash}/cbor`, or user-provided CBOR (primary UX). Open item §7.5 | live probe |
+| ⚠ `/tx_cbor` returned `200 []` for the probed mainnet tx — CBOR-by-hash availability unproven. Fallbacks: provider free-key `/txs/{hash}/cbor` (Demeter by default), or user-provided CBOR (primary UX). Open item §7.5 | live probe |
 | Koios has **no mempool endpoint** (yaml grep) → pending-vs-dropped classification needs a Blockfrost-compatible provider (free key; `/mempool/{hash}`: 200 = pending, 404 = gone — per Demeter docs) | koiosapi.yaml + demeter.run docs |
+| **blockfrost.io IS SHUTTING DOWN** (official announcement Dec 1 2026): maintenance mode since; Preview closed **Dec 15 2026** (live-verified: legacy preview host answers **410 Gone**); Preprod+IPFS close **Dec 30 2026** (live: 403, still up); Mainnet closes **Jan 31 2027**. Recommended successor: **Demeter by TxPipe** — Blockfrost-compatible API on Dolos (`https://cardano-{mainnet,preprod,preview}.blockfrost-m1.dmtr.host/api/v0`, `project_id` auth; all three hosts live-verified answering 401 without a key). Free tier 5 req/s ~430k/day. Official docs DO serve `/mempool/{hash}` + `/utils/txs/evaluate` (a press report claimed no mempool route — official docs win); caveats: just-submitted txs can 404 on mempool for seconds (poll); `/txs/{hash}` indexing lags up to 10 min; IPFS/webhooks/metrics not served. **Impact on this tool: none on core (Koios-keyless); optional paths re-pointed to Demeter with `--provider-base` legacy override.** | blog.blockfrost.io + demeter.run/docs/blockfrost (official) + live curl checks 2026-12-18 |
 | Old Koios `.xyz` hostnames are dead (DNS failure) — use `.rest` | live DNS probes |
 | npm name `cardano-tx-doctor` **available** (registry 404) | live probe |
 | Dep versions (latest, 2026-12-18): `@meshsdk/core-cst` 2.0.1 (112k dl/mo; deps: scalus ^1.5.0, @cardano-sdk/core 0.47.1, @harmoniclabs/cbor+uplc+plutus-data, blakejs, bech32); `scalus` 64.8k dl/mo; `commander` 15.1.0; `tsx` 4.23.16; `typescript` latest 7.1.2 (we pin the proven ^5.5 combo — §6.6) | npm registry + api.npmjs.org |
@@ -94,15 +95,15 @@ cardano-debug-mcp lacks.
 ### 5.1 Commands & output contract
 
 ```
-cardano-tx-doctor status   <txHash>  [--network mainnet|preprod|preview] [--json] [--blockfrost <key>]
-cardano-tx-doctor explain  <cborHex|file.cbor|txHash> [--network …] [--json] [--blockfrost <key>]
-cardano-tx-doctor evaluate <cborHex|file.cbor|txHash> [--network …] [--json] [--blockfrost <key>]
+cardano-tx-doctor status   <txHash>  [--network mainnet|preprod|preview] [--json] [--blockfrost <key>] [--provider-base <url>]
+cardano-tx-doctor explain  <cborHex|file.cbor|txHash> [--network …] [--json] [--blockfrost <key>] [--provider-base <url>]
+cardano-tx-doctor evaluate <cborHex|file.cbor|txHash> [--network …] [--json] [--blockfrost <key>] [--provider-base <url>]
 ```
 
 - Human-readable table by default; `--json` emits the verdict contract (§5.6) for agents/CI.
 - Exit codes: `0` = pass/confirmed · `1` = findings / verdict fail · `2` = tool error.
 - `--network` defaults to `mainnet`; per-network Koios base URL (§4).
-- Optional `--blockfrost <key>` (free tier) enables: CBOR-by-hash fallback (§7.5) and mempool pending checks. Never required for core paths.
+- Optional `--blockfrost <key>` (Blockfrost-compatible provider — **Demeter free tier by default**; blockfrost.io closes 2027-01-31) enables: CBOR-by-hash fallback (§7.5) and mempool pending checks. `--provider-base <url>` overrides the host (legacy blockfrost.io keys until Jan 31 2027). Never required for core paths.
 
 ### 5.2 Files / architecture
 
@@ -111,7 +112,7 @@ src/cli.ts        commander entry: status | explain | evaluate; option parsing; 
 src/koios.ts      keyless client: tip, block_txs, tx_info, tx_cbor, tx_status, tx_utxos,
                   utxo_info, address_utxos, epoch_params, ogmios() forwarder;
                   429 exponential backoff (≤3), timeouts, per-run caching of tip+params
-src/blockfrost.ts optional keyed client: /txs/{hash}/cbor, /mempool/{hash} (only when key given)
+src/blockfrost.ts optional keyed client (Demeter bases by default, --provider-base override): /txs/{hash}/cbor, /mempool/{hash} (only when key given)
 src/decode.ts     @meshsdk/core-cst: CBOR → tx model (inputs, outputs, fee, ttl, witnesses,
                   redeemers, datums, scripts, cost models, reference scripts), tx id, tx size
 src/rules.ts      phase-1 static checks — pure functions: (tx, state, params) → findings[]
@@ -176,9 +177,10 @@ evaluate normally; budget happy-path verification moves to the V2 devnet CI suit
    in the UTxO set? Consumed **by this tx** → "included". Consumed **by another tx** →
    "replaced/contended — spent by `<hash>`" (the contention signature; links to
    contention-lab for measuring races). Best-effort reverse lookup via `/address_txs`.
-4. Not found + optional Blockfrost key → `/mempool/{hash}`: 200 = **pending**, 404 = **gone**
-   (dropped/never-arrived/expired). Without a key: report "not on-chain; mempool visibility
-   requires a free Blockfrost key" + triage advice.
+4. Not found + optional provider key (Demeter by default) → `/mempool/{hash}`: 200 = **pending**,
+   404 = **gone** (dropped/never-arrived/expired; caveat: just-submitted txs can read 404 for a
+   few seconds — the note says to poll). Without a key: report "not on-chain; mempool visibility
+   requires a provider key" + triage advice.
 5. Triage verdict from §5.7 table (e.g., resubmitted tx returning `BadInputsUTxO` after a
    timeout → "check the chain first — it may have succeeded; your inputs were consumed").
 
@@ -226,14 +228,14 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 
 ## 6. Risk register
 
-1. **`/tx_cbor` emptiness** (§4 ⚠) → explain-from-hash may need Blockfrost key; CBOR file/paste stays the primary UX. Resolve in §7.5 before MVP freeze.
+1. **`/tx_cbor` emptiness** (§4 ⚠) → explain-from-hash may need a provider key (Demeter); CBOR file/paste stays the primary UX. Resolved in §7.5.
 2. **Koios public-tier rate limits** (429 documented; CF docs note "rate limited") → exponential backoff ≤3, per-run caching (tip/params), batch endpoints, document optional keys.
 3. **min-ADA formula uncalibrated** → empirical fit against live UTxO sets (§7.7); both param sources keyless.
 4. **Static-check false positives** (cquisitor's documented failure mode) → verdicts always labelled `static-precheck` vs `node-verified`; hints quote node codes; we never claim a node verdict without the node path.
 5. **Taxonomy/era drift** → pin to Conway (current era on all 3 networks, §4); golden fixtures + CI; taxonomy module is single-source.
 6. **Toolchain churn** (TypeScript latest is 7.1.2 native) → start with contention-lab's proven combo (`typescript ^5.5.0`, `tsx ^4.x`, Node ≥20.8; local Node v22.19.0 verified); TS-7 upgrade is a later, smoke-tested task.
 7. **Scope creep / overlap** → hard non-goals (§3); README states complementary positioning; MVP discipline (3 commands).
-8. **Single-provider dependency (Koios)** → provider abstraction in `koios.ts`; Blockfrost fallback path; devnet (Yaci) mode in V2.
+8. **Single-provider dependency (Koios)** → provider abstraction in `koios.ts`; provider fallback path (Demeter); devnet (Yaci) mode in V2. (Blockfrost's shutdown validates this concern — Koios remains community-run; watch for similar announcements.)
 
 ## 7. Verification checklist
 
@@ -241,7 +243,7 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 2. ✅ Endpoint shapes + sample responses (§4) — 2026-12-18
 3. ✅ Ogmios forwarding: protocolParameters, tip, evaluateTransaction (structured error on junk) — 2026-12-18
 4. ✅ npm name availability + dependency versions/downloads (§4) — 2026-12-18
-5. ✅ `/tx_cbor` coverage: works on all 3 networks but **partial** (some txs return no row) → CBOR-file/hex is the primary UX; Blockfrost-key fallback wired (`--blockfrost`)
+5. ✅ `/tx_cbor` coverage: works on all 3 networks but **partial** (some txs return no row) → CBOR-file/hex is the primary UX; provider-key fallback wired (`--blockfrost`, Demeter by default)
 6. ✅/⚠ `evaluateTransaction`: forwarding verified keyless (structured errors, budgets schema); **historical-tx happy path NOT achievable keylessly** (inline-datum context, 3110) → honest `unknown` verdict shipped; budget happy-path deferred to V2 devnet CI (see §5.4)
 7. ✅ min-ADA calibrated: CIP-55 formula `(160+size)×4310` verified on **353 live mainnet outputs, 0 violations** (sizes 37–84 B; tightest margin 930 lovelace at size 37 — a true boundary case) + worked-example vector (67 B → 978,370) + datum-aware encoding check (213 B with datum vs 74 B stripped)
 8. ✅ Scaffold smoke: install, `tsc --noEmit` green, `--help`, exit codes 0/1/2 verified live
@@ -254,7 +256,8 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 ## 8. Phase plan
 
 - **MVP (DONE 2026-12-18):** scaffold + `status` + `explain` + `evaluate`, keyless-first, JSON + exit codes, 51 unit + 23 live-smoke tests green across all 3 networks, README/SPEC current. Bugs found-and-fixed by the verification loop: blake2b-224 vs truncated-256 key hash; `/utxo_info` historical semantics (BadInputs rule); `collateral_return` output shape (false TOTAL_COLLATERAL_MISMATCH); Ogmios HTTP-400 error forwarding; Koios 5120-byte body cap (chunking); sodium-dependent hash path (blakejs); TTL boundary off-by-one (`<` → `<=`, ledger expires at slot ≥ ttl). Hardening round: state-membership logic extracted to `src/state.ts` with fake-client unit tests; datum-aware output-size encoding verified (213 B with datum vs 74 B stripped); phase-2 success path verified live on a plain mainnet tx.
-- **V2:** mempool/pending via optional Blockfrost key; `watch` mode (poll until lifecycle terminal); offline scalus cross-check; devnet mode (Yaci/Ogmios direct); CI golden-fixture suite.
+- **V2:** mempool/pending via optional provider key (Demeter default — done in the shutdown migration); `watch` mode (poll until lifecycle terminal, respecting provider mempool lag); offline scalus cross-check; devnet mode (Yaci/Ogmios direct); CI golden-fixture suite; provider-resilience abstraction (Koios ↔ Demeter ↔ direct Ogmios) after the Blockfrost shutdown underlined single-provider risk.
+- **Shutdown migration (2026-12-18):** blockfrost.io closure verified against official announcement + live probes (legacy preview already 410 Gone; preprod 403 until Dec 30; all three Demeter hosts live, 401 without key). Changes: provider default → Demeter (official host pattern), `--provider-base` legacy override, mempool feature kept (official Demeter docs serve it; press claim contradicted), 401 errors carry a migration hint, docs updated. Core (Koios-keyless) untouched.
 - **Verification rounds (2026-12-18):** (1) build loop — 7 bugs found & fixed (blake2b-224 key hash, `/utxo_info` historical semantics, `collateral_return` output shape, Ogmios HTTP-400 forwarding, Koios 5120-byte body cap, sodium→blakejs, TTL boundary off-by-one); (2) hardening — state-membership extraction + tests, datum-aware size check (213 B vs 74 B), phase-2 success path live; (3) real-world — 13/13: random fresh mainnet tx, raw-Koios cross-checks (curl, independent stack), zero false positives on a valid tx, crafted fee=req−1 tx → exact shortfalls, fresh tip-block status. Regression pinned in test/fee-manipulation.test.ts (Mesh wrapper quirk: `body()` returns a copy — `setBody()` persists).
 - **V3:** thin MCP wrapper reusing the same commands (verdicts/status — complements cardano-debug-mcp's deep debugging); agent-skill file for Cardano Dev Skills; submit listing to developers.cardano.org tools page.
 - **Contribution paths (optional, separate):** error-taxonomy alignment PR to cardano-debug-mcp (node codes vs their own names); min-ADA helper upstream to Mesh if welcomed.
