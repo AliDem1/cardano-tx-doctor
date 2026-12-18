@@ -93,6 +93,13 @@ test("expired TTL → OUTSIDE_VALIDITY_INTERVAL", () => {
   assert.equal(f.nodeCode, "OutsideValidityIntervalUTxO");
 });
 
+test("TTL boundary: ttl == tip fires (window closed); ttl == tip+1 does not", () => {
+  const at = runPhase1(baseTx({ ttl: 1000n }), baseState({ tipSlot: 1000n }), params, [100n]);
+  assert.ok(at.findings.some((f) => f.code === "OUTSIDE_VALIDITY_INTERVAL"));
+  const after = runPhase1(baseTx({ ttl: 1001n }), baseState({ tipSlot: 1000n }), params, [100n]);
+  assert.equal(after.findings.some((f) => f.code === "OUTSIDE_VALIDITY_INTERVAL"), false);
+});
+
 test("validity start in the future → OUTSIDE_VALIDITY_INTERVAL", () => {
   const r = runPhase1(baseTx({ validityStart: 1500n }), baseState(), params, [100n]);
   assert.ok(r.findings.some((x) => x.code === "OUTSIDE_VALIDITY_INTERVAL" && /after the tip/.test(x.message)));
