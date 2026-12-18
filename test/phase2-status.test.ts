@@ -187,6 +187,28 @@ test("status: not on-chain + mempool gone (key) → fail / rebuild", async () =>
   assert.ok((v.suggestedCommands ?? []).length > 0);
 });
 
+test("status: mempool query error (e.g. 401 bad key) → provider-error, never 'gone'", async () => {
+  const v = await runStatus(
+    {
+      txInfo: async () => [],
+      txStatus: async () => new Map(),
+      mempoolPending: async () => {
+        throw new Error("Provider /mempool/h6 -> HTTP 401: unauthorized");
+      },
+    },
+    "h6",
+    "mainnet",
+  );
+  assert.equal(v.result, "fail");
+  assert.equal(v.lifecycle?.state, "not-on-chain");
+  assert.equal(v.lifecycle?.mempool, "provider-error");
+  assert.ok(v.lifecycle?.notes?.some((n) => /UNKNOWN/.test(n)));
+  assert.ok(
+    !v.lifecycle?.notes?.some((n) => /no longer holds/.test(n)),
+    "must not claim 'gone' on a provider error",
+  );
+});
+
 test("status: txInfo throwing is treated as not-found (defensive)", async () => {
   const v = await runStatus(
     { txInfo: async () => { throw new Error("boom"); }, txStatus: async () => new Map() },

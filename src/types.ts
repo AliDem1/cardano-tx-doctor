@@ -143,7 +143,7 @@ export interface Verdict {
     epoch?: number;
     time?: string;
     confirmations?: number;
-    mempool?: "pending" | "gone" | "unknown-no-key";
+    mempool?: "pending" | "gone" | "unknown-no-key" | "provider-error";
     notes?: string[];
   };
   triage: Triage;
