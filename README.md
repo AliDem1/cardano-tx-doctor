@@ -65,6 +65,30 @@ cardano-tx-doctor — explain 9dd985d020…d699f90b (preprod)
   Verdict:      FAIL — triage: rebuild
 ```
 
+## For AI agents & scripts
+
+Every command supports `--json` — a stable machine-readable verdict contract
+(SPEC.md §5.6) — and exit codes make it gateable in CI or agent loops:
+
+| Exit | Meaning |
+|----|---------|
+| `0`  | pass / confirmed |
+| `1`  | findings / verdict fail or unknown |
+| `2`  | tool error |
+
+```bash
+cardano-tx-doctor status   <txHash> --json           # lifecycle + triage
+cardano-tx-doctor explain  <cbor|file|hash> --json   # findings[]: code, nodeCode, message, hint, retryable, triage
+cardano-tx-doctor evaluate <cbor|file|hash> --json   # node-verified script budgets / errors
+```
+
+Read-only by design — no transaction submission, no wallet keys or mnemonics (the
+optional provider key is read-API only) — so it is safe to give an agent shell
+access for diagnosis without custody risk. Verdicts label their evidence
+(`static-precheck` vs `node-verified`) and say `unknown` when they cannot know —
+never a misleading guess. An MCP wrapper for direct agent tool-calling is on the
+roadmap (SPEC §8, V3).
+
 ## What it checks
 
 **Phase 1 (static pre-checks, node-aligned codes):** spent/raced inputs (with
