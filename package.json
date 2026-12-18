@@ -8,6 +8,10 @@
     "type": "git",
     "url": "https://github.com/AliDem1/cardano-tx-doctor.git"
   },
+  "homepage": "https://github.com/AliDem1/cardano-tx-doctor#readme",
+  "bugs": {
+    "url": "https://github.com/AliDem1/cardano-tx-doctor/issues"
+  },
   "keywords": [
     "cardano",
     "transaction",

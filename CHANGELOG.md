@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented here.
+Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: semver.
+
+## [0.1.0] — 2026-12-18
+
+First verified release.
+
+### Added
+- `status <txHash>` — lifecycle forensics: confirmed / pending (optional provider key) / not-on-chain, with recovery triage (incl. the "it may already be included" signature)
+- `explain <cbor|file|hash>` — phase-1 static pre-checks with node-aligned codes (`BadInputsUTxO`, `FeeTooSmallUTxO`, `ValueNotConservedUTxO`, min-ADA/output-too-small, `OutsideValidityIntervalUTxO`, collateral rules, required signers, `PPViewHashesDontMatch` via script-data-hash recomputation, size/ordering), exact shortfalls, actionable hints, retryable/fatal triage, on-chain inclusion cross-reference
+- `evaluate <cbor|file|hash>` — node-verified phase-2 script evaluation via Koios→Ogmios forwarding (keyless), ExUnits limits check, honest historical-tx handling (`unknown` instead of misleading verdicts)
+- `--json` verdict contract + stable exit codes (0 pass / 1 fail-unknown / 2 tool error) for CI and agents
+- Optional Blockfrost-compatible provider — **Demeter by default** (blockfrost.io shuts down Jan 31 2027), `--provider-base` legacy override
+- Test suites: 55 unit (offline, fixture-pinned) · 25 live smoke (3 networks) · 19 stress (concurrency/fuzz/big-tx/determinism/hang-bounds) · min-ADA calibration harness
+- GitHub Actions CI (offline suites), MIT license, tagged release
+
+### Verified
+- min-ADA (CIP-55): 0 violations across 660 live mainnet outputs (tightest margin 930 lovelace — a true boundary case)
+- Real-world round: fresh random mainnet txs through all commands; verdicts cross-checked against raw Koios via an independent HTTP stack; crafted fee-manipulated txs fired FEE_TOO_SMALL/VALUE_NOT_CONSERVED with hand-verified exact numbers; zero false positives on valid txs
+- Fresh-clone verification (clone → npm ci → build → live → full smoke) and green CI
+
+### Known limitations
+- Historical script-tx budget re-evaluation isn't achievable keylessly (Ogmios inline-datum context) → honest `unknown`; devnet CI planned (V2)
+- Reference-scripts fee surcharge not modeled (explicit note emitted when reference inputs are present)
+- Mempool pending/dropped classification requires an optional provider key
+
+[0.1.0]: https://github.com/AliDem1/cardano-tx-doctor/releases/tag/v0.1.0
