@@ -300,6 +300,18 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
   check("explain missing file → exit 2 / status error", r.code === 2 && v?.status === "error", `code=${r.code} status=${v?.status}`);
 }
 
+// 14. invalid --network → exit 2 AND a parseable error verdict (stress-found: used to
+// leak a raw "fatal:" stderr line instead of honoring the --json contract)
+{
+  const r = run(["status", scriptHash, "--network", "solana", "--json"]);
+  const v = verdictOf(r.out);
+  check(
+    "invalid --network → exit 2 / parseable error verdict",
+    r.code === 2 && v?.status === "error" && typeof v?.error === "string",
+    `code=${r.code} status=${v?.status} out=${r.out.slice(0, 60)}`,
+  );
+}
+
 console.log(results.join("\n"));
 console.log(`\n${results.length - failures}/${results.length} checks passed`);
 process.exit(failures === 0 ? 0 : 1);

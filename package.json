@@ -4,14 +4,38 @@
   "description": "Node-faithful Cardano transaction verdicts, lifecycle forensics & fix triage — CLI-first, keyless, agent-ready JSON. Diagnoses; never moves funds.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AliDem1/cardano-tx-doctor.git"
+  },
+  "keywords": [
+    "cardano",
+    "transaction",
+    "debugging",
+    "cli",
+    "utxo",
+    "blockchain",
+    "ai-agents",
+    "developer-tools"
+  ],
   "engines": {
     "node": ">=20.8.0"
   },
+  "bin": {
+    "cardano-tx-doctor": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "check": "tsx src/cli.ts",
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
-    "smoke": "tsx test/live.smoke.ts"
+    "smoke": "tsx test/live.smoke.ts",
+    "stress": "tsx test/stress.ts"
   },
   "dependencies": {
     "@meshsdk/core-cst": "^2.0.1",

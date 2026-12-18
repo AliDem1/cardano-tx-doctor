@@ -293,9 +293,10 @@ async function main(): Promise<void> {
     .description("Where did this transaction go? confirmed / pending / dropped + recovery advice")
     .action(async (hash: string, _opts, cmd) => {
       const opts = cmd.optsWithGlobals();
-      const network = networkOf(opts);
+      let network: Network = "mainnet";
       try {
-        const v = await cmdStatus(hash, { network, json: opts.json, blockfrost: opts.blockfrost });
+        network = networkOf(opts); // inside try: invalid --network must yield a verdict JSON, not a raw fatal
+        const v = await cmdStatus(hash, { network, json: opts.json, blockfrost: opts.blockfrost, providerBase: opts.providerBase });
         output(v, opts.json);
         process.exitCode = exitCode(v);
       } catch (e) {
@@ -308,9 +309,10 @@ async function main(): Promise<void> {
     .description("Why would/won't this transaction submit? phase-1 static checks with node-aligned codes + fix hints")
     .action(async (source: string, _opts, cmd) => {
       const opts = cmd.optsWithGlobals();
-      const network = networkOf(opts);
+      let network: Network = "mainnet";
       try {
-        const v = await cmdExplain(source, { network, json: opts.json, blockfrost: opts.blockfrost });
+        network = networkOf(opts);
+        const v = await cmdExplain(source, { network, json: opts.json, blockfrost: opts.blockfrost, providerBase: opts.providerBase });
         output(v, opts.json);
         process.exitCode = exitCode(v);
       } catch (e) {
@@ -323,9 +325,10 @@ async function main(): Promise<void> {
     .description("Node-verified phase-2: script execution budgets + errors via Koios → Ogmios (keyless)")
     .action(async (source: string, _opts, cmd) => {
       const opts = cmd.optsWithGlobals();
-      const network = networkOf(opts);
+      let network: Network = "mainnet";
       try {
-        const v = await cmdEvaluate(source, { network, json: opts.json, blockfrost: opts.blockfrost });
+        network = networkOf(opts);
+        const v = await cmdEvaluate(source, { network, json: opts.json, blockfrost: opts.blockfrost, providerBase: opts.providerBase });
         output(v, opts.json);
         process.exitCode = exitCode(v);
       } catch (e) {
