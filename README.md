@@ -69,8 +69,8 @@ cardano-tx-doctor — explain 9dd985d020…d699f90b (preprod)
 
 **Phase 1 (static pre-checks, node-aligned codes):** spent/raced inputs (with
 on-chain cross-reference) · fee sufficiency (exact shortfall) · value conservation
-(exact delta) · min-ADA per output (CIP-55 formula — calibrated against 272 live
-mainnet outputs, 0 violations) · validity window · collateral presence/amount/limits
+(exact delta) · min-ADA per output (CIP-55 formula — calibrated against 660 live
+mainnet outputs across repeated runs, 0 violations) · validity window · collateral presence/amount/limits
 /total (`total_collateral = Σcollateral − Σreturn`, verified) · required signers vs
 witnesses (BLAKE2b-224 key-hash derivation, verified) · script_data_hash recomputation
 (`PPViewHashesDontMatch` — byte-verified against an on-chain value) · tx size ·
@@ -138,7 +138,3 @@ step-debugging), Mesh 2.0 (build-time typed errors), Yaci (devnets), contention-
 (sibling project — population-level contention measurement). cardano-tx-doctor is the
 human/CI CLI + agent JSON layer for **post-hoc verdicts on real transactions**:
 node-aligned codes, lifecycle forensics, fix triage.
-
-## License
-
-MIT
