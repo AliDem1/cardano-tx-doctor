@@ -89,7 +89,7 @@ export async function runStatus(
         mempool: "gone",
         notes: [
           RESUBMIT_NOTE,
-          "The mempool no longer holds this transaction (404): it was dropped, expired, or never propagated.",
+          "The provider's mempool no longer holds this transaction (404): it was dropped, expired, or never propagated. Caveat: a tx submitted moments ago can read 404 for a few seconds (provider mempool views lag) — poll again if it was just submitted.",
         ],
       },
       suggestedCommands: ["Re-read fresh UTxOs and rebuild — do not resubmit unchanged bytes."],
@@ -105,7 +105,7 @@ export async function runStatus(
       mempool: "unknown-no-key",
       notes: [
         RESUBMIT_NOTE,
-        "Mempool visibility (pending vs dropped) requires a free Blockfrost key: pass --blockfrost <key> or set BLOCKFROST_PROJECT_ID.",
+        "Mempool visibility (pending vs dropped) requires a Blockfrost-compatible provider key — Demeter by default (blockfrost.io shuts down 2027-01-31): pass --blockfrost <key> or set BLOCKFROST_PROJECT_ID.",
       ],
     },
     suggestedCommands: [],

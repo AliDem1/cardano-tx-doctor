@@ -27,9 +27,10 @@ interface Source {
   hash?: string;
 }
 
-function makeBlockfrost(network: Network, keyOpt?: string): BlockfrostClient | undefined {
+function makeBlockfrost(network: Network, keyOpt?: string, baseOpt?: string): BlockfrostClient | undefined {
   const key = keyOpt ?? process.env.BLOCKFROST_PROJECT_ID;
-  return key ? new BlockfrostClient(network, key) : undefined;
+  const base = baseOpt ?? process.env.TX_DOCTOR_PROVIDER_BASE;
+  return key ? new BlockfrostClient(network, key, base) : undefined;
 }
 
 async function resolveSource(
@@ -58,7 +59,7 @@ async function resolveSource(
     if (!hex) {
       throw new ToolError(
         `CBOR not available for ${hash} — Koios /tx_cbor coverage is partial` +
-          `${bf ? " and Blockfrost had no record either" : "; pass --blockfrost <key> (free tier) for the Blockfrost fallback"}` +
+          `${bf ? " and the provider had no record either" : "; pass --blockfrost <key> (Demeter free tier by default) for the provider fallback"}` +
           ". Pass the CBOR hex or a file containing it instead.",
       );
     }
@@ -72,10 +73,10 @@ function errorVerdict(command: Verdict["command"], network: Network, message: st
   return { status: "error", command, network, result: "unknown", triage: "none", error: message };
 }
 
-async function cmdStatus(hash: string, opts: { network: Network; json?: boolean; blockfrost?: string }): Promise<Verdict> {
+async function cmdStatus(hash: string, opts: { network: Network; json?: boolean; blockfrost?: string; providerBase?: string }): Promise<Verdict> {
   if (!HEX64.test(hash)) throw new ToolError("status expects a 64-char transaction hash");
   const koios = new KoiosClient(opts.network);
-  const bf = makeBlockfrost(opts.network, opts.blockfrost);
+  const bf = makeBlockfrost(opts.network, opts.blockfrost, opts.providerBase);
   return runStatus(
     {
       txInfo: (hs) => koios.txInfo(hs),
@@ -87,9 +88,9 @@ async function cmdStatus(hash: string, opts: { network: Network; json?: boolean;
   );
 }
 
-async function cmdExplain(sourceArg: string, opts: { network: Network; json?: boolean; blockfrost?: string }): Promise<Verdict> {
+async function cmdExplain(sourceArg: string, opts: { network: Network; json?: boolean; blockfrost?: string; providerBase?: string }): Promise<Verdict> {
   const koios = new KoiosClient(opts.network);
-  const bf = makeBlockfrost(opts.network, opts.blockfrost);
+  const bf = makeBlockfrost(opts.network, opts.blockfrost, opts.providerBase);
   const src = await resolveSource(sourceArg, koios, bf);
 
   let tx: DecodedTx;
@@ -167,9 +168,9 @@ async function cmdExplain(sourceArg: string, opts: { network: Network; json?: bo
   };
 }
 
-async function cmdEvaluate(sourceArg: string, opts: { network: Network; json?: boolean; blockfrost?: string }): Promise<Verdict> {
+async function cmdEvaluate(sourceArg: string, opts: { network: Network; json?: boolean; blockfrost?: string; providerBase?: string }): Promise<Verdict> {
   const koios = new KoiosClient(opts.network);
-  const bf = makeBlockfrost(opts.network, opts.blockfrost);
+  const bf = makeBlockfrost(opts.network, opts.blockfrost, opts.providerBase);
   const src = await resolveSource(sourceArg, koios, bf);
   const params = await koios.protocolParams();
 
@@ -271,7 +272,14 @@ async function main(): Promise<void> {
     .version("0.1.0")
     .option("-n, --network <network>", `one of: ${NETWORKS.join(", ")}`, "mainnet")
     .option("--json", "machine-readable verdict JSON")
-    .option("--blockfrost <key>", "Blockfrost project id (free tier) — enables mempool checks + CBOR-by-hash fallback");
+    .option(
+      "--blockfrost <key>",
+      "Blockfrost-compatible provider key (Demeter free tier by default — blockfrost.io closes 2027-01-31): enables mempool checks + CBOR-by-hash fallback",
+    )
+    .option(
+      "--provider-base <url>",
+      "Base URL override for the provider (default: Demeter; e.g. a legacy blockfrost.io host until 2027-01-31)",
+    );
 
   const networkOf = (opts: { network: string }): Network => {
     if (!NETWORKS.includes(opts.network as Network)) {
