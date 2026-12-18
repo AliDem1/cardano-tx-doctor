@@ -238,6 +238,7 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 6. **Toolchain churn** (TypeScript latest is 7.1.2 native) → start with contention-lab's proven combo (`typescript ^5.5.0`, `tsx ^4.x`, Node ≥20.8; local Node v22.19.0 verified); TS-7 upgrade is a later, smoke-tested task.
 7. **Scope creep / overlap** → hard non-goals (§3); README states complementary positioning; MVP discipline (3 commands).
 8. **Single-provider dependency (Koios)** → provider abstraction in `koios.ts`; provider fallback path (Demeter); devnet (Yaci) mode in V2. (Blockfrost's shutdown validates this concern — Koios remains community-run; watch for similar announcements.)
+9. **Provider row caps** → membership via `/address_utxos` is the only keyless current-set source. Probe 2026-12-18: a hot mainnet address (consolidation target of a 100-input tx) returned **373 UTxO rows** — no 100/250-row cap observed (non-round, PostgREST-style caps would show exact limits). Caps at higher row counts remain unprobed; if a BAD_INPUTS verdict looks implausible for a very busy address (exchange/pool wallets), verify on an explorer before acting.
 
 ## 7. Verification checklist
 
