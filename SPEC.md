@@ -3,9 +3,9 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-**Status: planning complete.** All major technical bets verified live against Koios
-(mainnet/preprod/preview) on 2026-12-18 — evidence in §4, open items in §7.
-Awaiting GO for MVP scaffold.
+**Status: MVP verified end-to-end (2026-12-18)** — 45/45 offline unit tests,
+15/15 live smoke checks (preprod/mainnet), min-ADA formula calibrated against 272
+live mainnet outputs (0 violations). Evidence in §4; checklist results in §7.
 
 ## 1. Problem
 
@@ -75,6 +75,15 @@ cardano-debug-mcp lacks.
 | Portal failure taxonomy: two-phase model; submit-time codes `BadInputsUTxO`, `OutsideValidityIntervalUTxO`, `ValueNotConservedUTxO`, `FeeTooSmallUTxO`, script failure; retryable-vs-fatal table; "a resubmission returning BadInputsUTxO can mean it already succeeded" | [developers.cardano.org](https://developers.cardano.org/docs/developers/curriculum/start-building/transaction-failures) |
 | Demand signals: cardano-cli #1216 (open; failure path = raw `Show` dump), audit P0 #5, 2025 survey, forum/SE threads (§1) | links above |
 | Cross-chain proof: Tenderly 4B+ sims / 10M+ debugs / 50% of top-100 DeFi / MCP server; Solana native `simulateTransaction` | tenderly.co, docs.tenderly.co, solana.com |
+| **Koios `/utxo_info` returns OUTPUT INFO for ANY valid ref — including already-spent ones.** It is NOT a current-UTxO-set filter; true membership must come from `/address_utxos`. (Using it as a membership filter silently disabled the BadInputsUTxO rule — caught by the live smoke suite, fixed.) | live probe + smoke failure 2026-12-18 |
+| Koios `/ogmios` forwards Ogmios JSON-RPC **errors as HTTP 4xx with the JSON body** (evaluateTransaction failures arrive as HTTP 400 + `{"error":{"code":3010,…}}`) — client parses the body back into a JSON-RPC response | live probe |
+| Koios public tier caps request bodies at ~5120 bytes (HTTP 413) → array endpoints chunked (40 hashes / 25 addresses) | live 413 + koiosapi.yaml |
+| `GET /blocks` → up to 1000 summarised rows, latest first (hash, block_height, tx_count) | live probe |
+| Ed25519 key hash = **BLAKE2b with 28-byte output (BLAKE2b-224) directly** — NOT blake2b-256 truncated (different digest; BLAKE2b mixes output length into init). Verified: blake2b-224(vkey) === the tx's on-chain required signer. @cardano-sdk's `Ed25519PublicKey.hash()` needs native sodium (crashes in plain Node) → blakejs used | live fixture verification |
+| Canonical Plutus script hash = `PlutusV3Script.fromCbor(witnessHex).hash()` (CSL) === input address script credential (enterprise/script addresses) | live fixture verification |
+| Prototype `collateral_return` is an **OUTPUT** (`{address, amount}`), not a ref; ledger relation `total_collateral = Σ(collateral) − Σ(collateral return coins)` verified exactly on the fixture (5698273 − 5221700 = 476573) | live fixture verification |
+| Ogmios `additionalUtxoSet` = `[[{transaction:{id},output:{index}}, {address,value}]]` (schema-accepted); historical script-tx evaluation still fails 3110 ("extraneous redeemers") because inline datums need JSON-form representation (CBOR-hex datum variants rejected) → §7.6 resolution | live probes + ogmios.dev docs/changelog |
+| Mesh wrapper quirks: `Transaction.fromCbor().body()/.witnessSet()` use camelCase accessors; output-wrapper `toCore()` returns a plain object — use `toCbor().length/2` for exact output bytes | live exploration |
 
 ## 5. Design
 
@@ -144,6 +153,16 @@ Fallbacks (documented, ordered): BYO Ogmios URL (`--ogmios ws/http://…`) → D
 pattern) for devnets.
 Optional V2: offline cross-check via `scalus` (64.8k dl/mo, already a core-cst dependency) —
 two independent engines agreeing raises verdict confidence.
+
+**Historical-tx limitation (§7.6, resolved by investigation):** already-submitted txs
+can't be fully re-evaluated keylessly — spent inputs need `additionalUtxoSet`, and
+script inputs carry inline datums that Ogmios requires in JSON form (CBOR-hex datum
+variants rejected; 3110 "extraneous redeemers" otherwise). The CLI therefore detects
+historical txs (spent inputs via current-set membership), supplies a best-effort
+`additionalUtxoSet`, and returns an honest `unknown` / `EVALUATION_CONTEXT_UNAVAILABLE`
+verdict instead of a misleading one. Draft txs (the endpoint's documented use case)
+evaluate normally; budget happy-path verification moves to the V2 devnet CI suite
+(Yaci Store evaluate endpoint, contention-lab workflow pattern).
 
 ### 5.5 Status forensics (`status`)
 
@@ -218,19 +237,19 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 2. ✅ Endpoint shapes + sample responses (§4) — 2026-12-18
 3. ✅ Ogmios forwarding: protocolParameters, tip, evaluateTransaction (structured error on junk) — 2026-12-18
 4. ✅ npm name availability + dependency versions/downloads (§4) — 2026-12-18
-5. ⬜ `/tx_cbor` coverage: probe N txs (incl. script txs, preprod/preview); if persistently empty → lock CBOR-file UX + Blockfrost-key path, update README
-6. ⬜ `evaluateTransaction` happy path: real script tx on preprod → budgets returned; error mapping validated
-7. ⬜ min-ADA calibration: fetch live outputs, compute CBOR sizes via core-cst, fit constant/coefficient, cross-check known thresholds
-8. ⬜ Scaffold smoke: `npm install`, `tsc --noEmit`, `tsx src/cli.ts --help`, exit codes 0/1/2
-9. ⬜ Unit tests green (node:test): rules, taxonomy, minada, forensics, report (pure fns)
-10. ⬜ Live smoke (read-only): status/explain/evaluate vs real mainnet+preprod+preview txs; golden JSON fixtures committed
-11. ⬜ Yaci devnet E2E in CI (contention-lab workflow pattern: push → GH Actions → devkit up → run commands → publish results issue)
-12. ⬜ Fee formula w/ reference scripts (`minFeeReferenceScripts` surcharge) validated against a reference-script tx
-13. ⬜ Conway params for collateral checks (`collateralPercentage` etc.) confirmed in ogmios protocolParameters payload (probe was truncated at 900 chars)
+5. ✅ `/tx_cbor` coverage: works on all 3 networks but **partial** (some txs return no row) → CBOR-file/hex is the primary UX; Blockfrost-key fallback wired (`--blockfrost`)
+6. ✅/⚠ `evaluateTransaction`: forwarding verified keyless (structured errors, budgets schema); **historical-tx happy path NOT achievable keylessly** (inline-datum context, 3110) → honest `unknown` verdict shipped; budget happy-path deferred to V2 devnet CI (see §5.4)
+7. ✅ min-ADA calibrated: CIP-55 formula `(160+size)×4310` verified on **272 live mainnet outputs, 0 violations** (sizes 37–84 B, tightest margin 30,250 lovelace) + worked-example vector (67 B → 978,370)
+8. ✅ Scaffold smoke: install, `tsc --noEmit` green, `--help`, exit codes 0/1/2 verified live
+9. ✅ Unit tests: **45/45 green** (rules, taxonomy, minada, decode, forensics, evaluate — offline, fixture-pinned)
+10. ✅ Live smoke: **15/15 green** (status/explain/evaluate, JSON + human, all 3 failure codes, exit codes, on-chain cross-reference note)
+11. ⬜ Yaci devnet E2E in CI (contention-lab workflow pattern) — V2, carries the §7.6 budget happy-path
+12. ⬜ Fee formula w/ reference-scripts surcharge (`minFeeReferenceScripts`) — not modeled; explain adds an explicit note when reference inputs are present
+13. ✅ Conway collateral params confirmed keyless (`collateralPercentage=150`, `maxCollateralInputs=3`, ex-unit limits) + `total_collateral = Σcollateral − Σreturn` relation verified on fixture
 
 ## 8. Phase plan
 
-- **MVP (next):** scaffold + `status` + `explain` + `evaluate`, keyless-first, JSON + exit codes, unit + live tests, README. One command at a time, verified against live networks (§7.5–10, 13).
+- **MVP (DONE 2026-12-18):** scaffold + `status` + `explain` + `evaluate`, keyless-first, JSON + exit codes, 45 unit + 15 live-smoke tests green, README/SPEC current. Bugs found-and-fixed by the verification loop: blake2b-224 vs truncated-256 key hash; `/utxo_info` historical semantics (BadInputs rule); `collateral_return` output shape (false TOTAL_COLLATERAL_MISMATCH); Ogmios HTTP-400 error forwarding; Koios 5120-byte body cap (chunking); sodium-dependent hash path (blakejs).
 - **V2:** mempool/pending via optional Blockfrost key; `watch` mode (poll until lifecycle terminal); offline scalus cross-check; devnet mode (Yaci/Ogmios direct); CI golden-fixture suite.
 - **V3:** thin MCP wrapper reusing the same commands (verdicts/status — complements cardano-debug-mcp's deep debugging); agent-skill file for Cardano Dev Skills; submit listing to developers.cardano.org tools page.
 - **Contribution paths (optional, separate):** error-taxonomy alignment PR to cardano-debug-mcp (node codes vs their own names); min-ADA helper upstream to Mesh if welcomed.

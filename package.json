@@ -1,0 +1,26 @@
+{
+  "name": "cardano-tx-doctor",
+  "version": "0.1.0",
+  "description": "Node-faithful Cardano transaction verdicts, lifecycle forensics & fix triage — CLI-first, keyless, agent-ready JSON. Diagnoses; never moves funds.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.8.0"
+  },
+  "scripts": {
+    "check": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "smoke": "tsx test/live.smoke.ts"
+  },
+  "dependencies": {
+    "@meshsdk/core-cst": "^2.0.1",
+    "blakejs": "^1.2.1",
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.16",
+    "typescript": "^5.5.0"
+  }
+}
