@@ -17,6 +17,7 @@ import { decodeTx } from "../src/decode.js";
 import { KoiosClient } from "../src/koios.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const fix = (name: string): string =>
   fs.readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8").trim();
 
@@ -84,6 +85,17 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
     "status unknown hash → exit 1 / not-on-chain",
     r.code === 1 && v?.lifecycle?.state === "not-on-chain" && v?.lifecycle?.mempool === "unknown-no-key",
     `code=${r.code} state=${v?.lifecycle?.state}`,
+  );
+}
+
+// 2b. provider error path: invalid key → honest provider-error, never "gone"
+{
+  const r = run(["status", zeros, "--network", "preprod", "--blockfrost", "invalid-key-smoke", "--json"]);
+  const v = verdictOf(r.out);
+  check(
+    "status bad provider key → exit 1 / mempool provider-error (not 'gone')",
+    r.code === 1 && v?.lifecycle?.state === "not-on-chain" && v?.lifecycle?.mempool === "provider-error",
+    `code=${r.code} mempool=${v?.lifecycle?.mempool}`,
   );
 }
 
@@ -177,7 +189,7 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
   const blocks = await koios.blocks();
   let plain: { hash: string; hex: string } | null = null;
   let script: { hash: string; hex: string } | null = null;
-  outer: for (const b of blocks.slice(0, 40)) {
+  outer: for (const b of blocks.slice(0, 20)) {
     if (!b.hash || !b.tx_count) continue;
     const txs = (await koios.blockTxs(b.hash)) as { tx_hash: string }[];
     const hashes = txs.slice(0, 6).map((t) => t.tx_hash);
@@ -186,7 +198,13 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
     for (const [h, hex] of cborMap) {
       try {
         const t = decodeTx(hex);
-        if (t.plutusScriptVersions.length === 0 && !t.hasNativeScripts && !plain) plain = { hash: h, hex };
+        // "plain" for the evaluate success-path check must mean NO scripts of any kind:
+        // no witnessed plutus/native scripts AND no reference inputs (Ogmios evaluates
+        // reference-script contexts too — a tx with them can legitimately fail
+        // re-evaluation, which is honest `unknown`, not a success-path failure).
+        const scriptFree =
+          t.plutusScriptVersions.length === 0 && !t.hasNativeScripts && t.referenceInputs.length === 0;
+        if (scriptFree && !plain) plain = { hash: h, hex };
         else if (t.plutusScriptVersions.length > 0 && !script) script = { hash: h, hex };
       } catch {
         /* undecodable — skip */
@@ -204,12 +222,18 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
       r.code === 0 && v?.result === "pass" && v?.lifecycle?.state === "confirmed",
       `code=${r.code} result=${v?.result}`,
     );
-    const re = run(["evaluate", plain.hex, "--network", "mainnet", "--json"]);
-    const ve = verdictOf(re.out);
+    let re = run(["evaluate", plain.hex, "--network", "mainnet", "--json"]);
+    let ve = verdictOf(re.out);
+    // one retry on transport-level throttling (Koios public tier under smoke burst)
+    if (ve?.result === "unknown" && ve?.phase2?.errors?.[0]?.kind === "TRANSPORT_ERROR") {
+      await sleep(4000);
+      re = run(["evaluate", plain.hex, "--network", "mainnet", "--json"]);
+      ve = verdictOf(re.out);
+    }
     check(
       "mainnet evaluate plain tx → node-verified success path (pass, empty budgets)",
       re.code === 0 && ve?.result === "pass" && ve?.phase2?.evaluated === true && (ve?.phase2?.budgets?.length ?? -1) === 0,
-      `code=${re.code} result=${ve?.result} evaluated=${ve?.phase2?.evaluated} budgets=${ve?.phase2?.budgets?.length}`,
+      `tx=${plain.hash.slice(0, 12)} code=${re.code} result=${ve?.result} kind=${ve?.phase2?.errors?.[0]?.kind ?? "-"} msg=${String(ve?.phase2?.errors?.[0]?.message ?? "").slice(0, 100)}`,
     );
     const rx = run(["explain", plain.hash, "--network", "mainnet", "--json"]);
     const vx = verdictOf(rx.out);

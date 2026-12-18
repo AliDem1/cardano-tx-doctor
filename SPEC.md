@@ -179,8 +179,10 @@ evaluate normally; budget happy-path verification moves to the V2 devnet CI suit
    contention-lab for measuring races). Best-effort reverse lookup via `/address_txs`.
 4. Not found + optional provider key (Demeter by default) → `/mempool/{hash}`: 200 = **pending**,
    404 = **gone** (dropped/never-arrived/expired; caveat: just-submitted txs can read 404 for a
-   few seconds — the note says to poll). Without a key: report "not on-chain; mempool visibility
-   requires a provider key" + triage advice.
+   few seconds — the note says to poll). Any other provider failure (401/429/5xx/network) →
+   **provider-error** — never misreported as "gone" (bug found & fixed in the real-world round:
+   a rejected key used to surface as a dropped-tx verdict). Without a key: report "not on-chain;
+   mempool visibility requires a provider key" + triage advice.
 5. Triage verdict from §5.7 table (e.g., resubmitted tx returning `BadInputsUTxO` after a
    timeout → "check the chain first — it may have succeeded; your inputs were consumed").
 

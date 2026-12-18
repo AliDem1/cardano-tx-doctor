@@ -62,10 +62,30 @@ export async function runStatus(
 
   if (deps.mempoolPending) {
     let pending = false;
+    let providerError: string | undefined;
     try {
       pending = await deps.mempoolPending(hash);
-    } catch {
+    } catch (e) {
+      // A rejected/failed mempool query (401/429/5xx/network) is NOT a 404 —
+      // reporting "gone" would be a misleading verdict. Surface it honestly.
       pending = false;
+      providerError = e instanceof Error ? e.message : String(e);
+    }
+    if (providerError) {
+      return {
+        ...base,
+        result: "fail",
+        triage: "rebuild",
+        lifecycle: {
+          state: "not-on-chain",
+          mempool: "provider-error",
+          notes: [
+            RESUBMIT_NOTE,
+            `Mempool state UNKNOWN — the provider rejected the query (${providerError.slice(0, 160)}). A 401 means the key is invalid or belongs to another provider: the default is Demeter (console.demeter.run); a legacy blockfrost.io key needs --provider-base until 2027-01-31. Re-run without --blockfrost for the keyless verdict.`,
+          ],
+        },
+        suggestedCommands: [],
+      };
     }
     if (pending) {
       return {
