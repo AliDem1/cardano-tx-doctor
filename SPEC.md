@@ -3,9 +3,12 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-**Status: MVP verified end-to-end (2026-12-18)** — 51/51 offline unit tests,
-23/23 live smoke checks (mainnet/preprod/preview), min-ADA formula verified against
-353 live mainnet outputs across two runs (0 violations, tightest margin 930 lovelace).
+**Status: MVP verified end-to-end (2026-12-18)** — 54/54 offline unit tests,
+23/23 live smoke checks (mainnet/preprod/preview), a 13/13 real-world verification
+round (random fresh mainnet tx through all commands, verdicts cross-checked against
+raw Koios via an independent HTTP stack, crafted fee-manipulated tx firing
+FEE_TOO_SMALL/VALUE_NOT_CONSERVED with hand-verified exact numbers), min-ADA formula
+verified against 353 live mainnet outputs (0 violations, tightest margin 930 lovelace).
 Evidence in §4; checklist results in §7.
 
 ## 1. Problem
@@ -242,7 +245,7 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 6. ✅/⚠ `evaluateTransaction`: forwarding verified keyless (structured errors, budgets schema); **historical-tx happy path NOT achievable keylessly** (inline-datum context, 3110) → honest `unknown` verdict shipped; budget happy-path deferred to V2 devnet CI (see §5.4)
 7. ✅ min-ADA calibrated: CIP-55 formula `(160+size)×4310` verified on **353 live mainnet outputs, 0 violations** (sizes 37–84 B; tightest margin 930 lovelace at size 37 — a true boundary case) + worked-example vector (67 B → 978,370) + datum-aware encoding check (213 B with datum vs 74 B stripped)
 8. ✅ Scaffold smoke: install, `tsc --noEmit` green, `--help`, exit codes 0/1/2 verified live
-9. ✅ Unit tests: **51/51 green** (rules incl. TTL boundary, taxonomy, minada, decode, forensics, evaluate, state-membership — offline, fixture-pinned)
+9. ✅ Unit tests: **54/54 green** (rules incl. TTL boundary, taxonomy, minada, decode, forensics, evaluate, state-membership, fee-manipulation regressions with exact hand-verified numbers + zero-findings positive control — offline, fixture-pinned)
 10. ✅ Live smoke: **23/23 green** — status/explain/evaluate on **mainnet + preprod + preview**; phase-2 **success path verified live** (plain mainnet tx → evaluated, empty budgets, pass); JSON + human; failure codes; exit codes 0/1/2; inline-hex + file + hash sources; missing-file tool error
 11. ⬜ Yaci devnet E2E in CI (contention-lab workflow pattern) — V2, carries the §7.6 budget happy-path
 12. ⬜ Fee formula w/ reference-scripts surcharge (`minFeeReferenceScripts`) — not modeled; explain adds an explicit note when reference inputs are present
@@ -252,6 +255,7 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 
 - **MVP (DONE 2026-12-18):** scaffold + `status` + `explain` + `evaluate`, keyless-first, JSON + exit codes, 51 unit + 23 live-smoke tests green across all 3 networks, README/SPEC current. Bugs found-and-fixed by the verification loop: blake2b-224 vs truncated-256 key hash; `/utxo_info` historical semantics (BadInputs rule); `collateral_return` output shape (false TOTAL_COLLATERAL_MISMATCH); Ogmios HTTP-400 error forwarding; Koios 5120-byte body cap (chunking); sodium-dependent hash path (blakejs); TTL boundary off-by-one (`<` → `<=`, ledger expires at slot ≥ ttl). Hardening round: state-membership logic extracted to `src/state.ts` with fake-client unit tests; datum-aware output-size encoding verified (213 B with datum vs 74 B stripped); phase-2 success path verified live on a plain mainnet tx.
 - **V2:** mempool/pending via optional Blockfrost key; `watch` mode (poll until lifecycle terminal); offline scalus cross-check; devnet mode (Yaci/Ogmios direct); CI golden-fixture suite.
+- **Verification rounds (2026-12-18):** (1) build loop — 7 bugs found & fixed (blake2b-224 key hash, `/utxo_info` historical semantics, `collateral_return` output shape, Ogmios HTTP-400 forwarding, Koios 5120-byte body cap, sodium→blakejs, TTL boundary off-by-one); (2) hardening — state-membership extraction + tests, datum-aware size check (213 B vs 74 B), phase-2 success path live; (3) real-world — 13/13: random fresh mainnet tx, raw-Koios cross-checks (curl, independent stack), zero false positives on a valid tx, crafted fee=req−1 tx → exact shortfalls, fresh tip-block status. Regression pinned in test/fee-manipulation.test.ts (Mesh wrapper quirk: `body()` returns a copy — `setBody()` persists).
 - **V3:** thin MCP wrapper reusing the same commands (verdicts/status — complements cardano-debug-mcp's deep debugging); agent-skill file for Cardano Dev Skills; submit listing to developers.cardano.org tools page.
 - **Contribution paths (optional, separate):** error-taxonomy alignment PR to cardano-debug-mcp (node codes vs their own names); min-ADA helper upstream to Mesh if welcomed.
 

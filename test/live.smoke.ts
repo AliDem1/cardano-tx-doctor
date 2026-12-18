@@ -214,9 +214,12 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
     const rx = run(["explain", plain.hash, "--network", "mainnet", "--json"]);
     const vx = verdictOf(rx.out);
     const xcodes: string[] = (vx?.phase1?.findings ?? []).map((f: { code: string }) => f.code);
+    // A valid confirmed tx may ONLY show the expected spent-inputs/expiry findings —
+    // any other code would be a false positive (rule miscalibration guard).
+    const ALLOWED = new Set(["BAD_INPUTS_UTXO", "OUTSIDE_VALIDITY_INTERVAL"]);
     check(
-      "mainnet explain confirmed tx → on-chain note + spent-input findings",
-      vx?.lifecycle?.state === "confirmed" && xcodes.includes("BAD_INPUTS_UTXO"),
+      "mainnet explain valid tx → on-chain note + ONLY expected findings (no false positives)",
+      vx?.lifecycle?.state === "confirmed" && xcodes.includes("BAD_INPUTS_UTXO") && xcodes.every((c) => ALLOWED.has(c)),
       `state=${vx?.lifecycle?.state} codes=${xcodes.join(",")}`,
     );
   }
