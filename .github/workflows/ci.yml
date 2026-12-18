@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline:
+    name: typecheck + unit tests + build (offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: built CLI sanity
+        run: node dist/cli.js --version
+# NOTE: the live suites (npm run smoke, npm run stress) hit public Koios/Demeter
+# endpoints and are rate-limited by design — they run locally (or via a scheduled
+# workflow with an API key if desired), not on every push.
