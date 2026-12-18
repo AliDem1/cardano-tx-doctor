@@ -3,8 +3,8 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-> **Status: MVP verified** — 54/54 unit tests + 23/23 live smoke checks against
-> preprod/mainnet/preview + a 13/13 real-world verification round (2026-12-18).
+> **Status: MVP verified** — 55/55 unit tests · 25/25 live smoke checks (mainnet/preprod/preview)
+> · 19/19 stress/robustness checks · 14/14 real-world verification round (2026-12-18).
 > Design, evidence, and verified API facts: [SPEC.md](SPEC.md)
 
 Answers the two questions Cardano devs ask most, in one tool:
@@ -105,11 +105,21 @@ only), no wallet code paths. The doctor diagnoses; it never operates on your wal
 ## Development
 
 ```bash
-npm test                                # 54 offline unit tests (fixtures: real preprod script tx + captured params)
-npm run smoke                           # 23 live end-to-end CLI checks across mainnet/preprod/preview (read-only, keyless)
+npm run typecheck                       # tsc --noEmit
+npm test                                # 55 offline unit tests (fixtures: real preprod script tx + captured params)
+npm run smoke                           # 25 live end-to-end CLI checks across mainnet/preprod/preview (read-only, keyless)
+npm run stress                          # 19 stress/robustness checks (12-way concurrency, fuzz, big txs, determinism)
+npm run build                           # tsc → dist/ (bin: dist/cli.js — required before npm publish)
 npx tsx test/calibrate-minada.ts        # min-ADA formula verification vs live mainnet UTxOs
-npm run typecheck
 ```
+
+CI (GitHub Actions) runs the offline suites — typecheck, unit tests, build, built-CLI
+sanity — on every push. The live suites hit rate-limited public endpoints and run
+locally by design.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ## Positioning
 
