@@ -1,5 +1,9 @@
 # cardano-tx-doctor
 
+[![CI](https://github.com/AliDem1/cardano-tx-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/AliDem1/cardano-tx-doctor/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Release v0.1.0](https://img.shields.io/badge/release-v0.1.0-blue.svg)](https://github.com/AliDem1/cardano-tx-doctor/releases/tag/v0.1.0)
+
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
@@ -116,6 +120,12 @@ npx tsx test/calibrate-minada.ts        # min-ADA formula verification vs live m
 CI (GitHub Actions) runs the offline suites — typecheck, unit tests, build, built-CLI
 sanity — on every push. The live suites hit rate-limited public endpoints and run
 locally by design.
+
+## Project
+
+- [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- [SPEC.md](SPEC.md) — design, verified API evidence, risk register, verification checklist
+- [Release v0.1.0](https://github.com/AliDem1/cardano-tx-doctor/releases/tag/v0.1.0)
 
 ## License
 

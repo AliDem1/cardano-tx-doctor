@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Design & verified evidence (SPEC)
+    url: https://github.com/AliDem1/cardano-tx-doctor/blob/main/SPEC.md
+    about: Verified API facts, risk register, verification checklist — read before filing
+  - name: Contributing guide
+    url: https://github.com/AliDem1/cardano-tx-doctor/blob/main/CONTRIBUTING.md
+    about: Dev setup, test suites, ground rules
