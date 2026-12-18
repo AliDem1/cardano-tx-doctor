@@ -103,7 +103,9 @@ export class KoiosClient {
     return out;
   }
 
-  /** Ogmios JSON-RPC forwarding (stateless queries + evaluateTransaction + submitTransaction).
+  /** Ogmios JSON-RPC forwarding. This tool ONLY calls read/evaluation methods
+   *  (queryNetwork/*, queryLedgerState/*, evaluateTransaction) — it never calls
+   *  submitTransaction or any state-changing method (read-only by design).
    *  Koios forwards Ogmios JSON-RPC ERRORS as HTTP 4xx with the JSON body (verified live:
    *  evaluateTransaction failures arrive as HTTP 400 + {"error":{…}}) — those are parsed
    *  back into normal JSON-RPC responses so callers can classify them. */
