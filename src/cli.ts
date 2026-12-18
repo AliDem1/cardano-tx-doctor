@@ -12,7 +12,8 @@ import { runPhase2, type AdditionalUtxoSet } from "./evaluate.js";
 import { runStatus } from "./forensics.js";
 import { KoiosClient } from "./koios.js";
 import { renderHuman, renderJson, exitCode } from "./report.js";
-import { runPhase1, type RuleState } from "./rules.js";
+import { runPhase1 } from "./rules.js";
+import { loadState, refsInCurrentSet } from "./state.js";
 import { finding } from "./taxonomy.js";
 import { NETWORKS, type DecodedTx, type Network, type Verdict } from "./types.js";
 
@@ -65,55 +66,6 @@ async function resolveSource(
   }
   if (HEX.test(arg) && arg.length >= 64) return { hex: arg.toLowerCase() };
   throw new ToolError("unrecognized source: expected a 64-char tx hash, CBOR hex, or a path to a hex file");
-}
-
-interface UtxoRow {
-  tx_hash?: string;
-  tx_index?: number;
-  value?: string | number;
-  address?: string;
-}
-
-function refKey(r: { tx_hash?: string; tx_index?: number | string }): string {
-  return `${r.tx_hash}#${r.tx_index}`;
-}
-
-/**
- * Current-UTxO-set membership + historical output info for a list of refs.
- *
- * Verified live 2026-12-18: Koios /utxo_info returns OUTPUT INFO for ANY valid ref —
- * including already-spent ones — so it is NOT a current-set filter (using it as one
- * silently disabled the BadInputsUTxO rule; caught by the live smoke suite). True
- * membership comes from /address_utxos (the real UTxO endpoint): resolve the refs'
- * addresses via utxo_info, then intersect with each address's current UTxO set.
- */
-async function refsInCurrentSet(
-  refs: string[],
-  koios: KoiosClient,
-): Promise<{ current: Set<string>; infoByRef: Map<string, UtxoRow> }> {
-  if (refs.length === 0) return { current: new Set<string>(), infoByRef: new Map<string, UtxoRow>() };
-  const infoRows = (await koios.utxoInfo(refs)) as UtxoRow[];
-  const infoByRef = new Map<string, UtxoRow>();
-  for (const r of infoRows) infoByRef.set(refKey(r), r);
-  const addresses = [...new Set(infoRows.map((r) => r.address).filter((a): a is string => Boolean(a)))];
-  if (addresses.length === 0) return { current: new Set<string>(), infoByRef };
-  const currentRows = (await koios.addressUtxos(addresses)) as UtxoRow[];
-  return { current: new Set(currentRows.map(refKey)), infoByRef };
-}
-
-async function loadState(tx: DecodedTx, koios: KoiosClient): Promise<RuleState> {
-  const tip = await koios.tip();
-  const refs = [...new Set([...tx.inputs.map((i) => i.ref), ...tx.collateral.map((c) => c.ref)])];
-  const { current, infoByRef } = await refsInCurrentSet(refs, koios);
-  const values = new Map<string, bigint>();
-  for (const [ref, r] of infoByRef) {
-    if (r.value !== undefined) values.set(ref, BigInt(String(r.value)));
-  }
-  return {
-    tipSlot: tip.abs_slot,
-    inputExists: (ref) => current.has(ref),
-    refValue: (ref) => values.get(ref),
-  };
 }
 
 function errorVerdict(command: Verdict["command"], network: Network, message: string): Verdict {

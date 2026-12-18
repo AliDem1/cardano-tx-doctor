@@ -147,11 +147,16 @@ export function runPhase1(
   }
 
   // ---- validity ----
-  if (tx.ttl !== undefined && tx.ttl < state.tipSlot) {
+  // Ledger: a tx is valid while slot < ttl → expired once currentSlot >= ttl.
+  // Boundary: ttl == tip already counts as passed (no future block can be < ttl).
+  if (tx.ttl !== undefined && tx.ttl <= state.tipSlot) {
+    const behind = state.tipSlot - tx.ttl;
     findings.push(
       finding(
         "OUTSIDE_VALIDITY_INTERVAL",
-        `TTL slot ${tx.ttl} is ${state.tipSlot - tx.ttl} slot(s) behind the tip (${state.tipSlot})`,
+        behind > 0n
+          ? `TTL slot ${tx.ttl} is ${behind} slot(s) behind the tip (${state.tipSlot})`
+          : `TTL slot ${tx.ttl} is at the tip (${state.tipSlot}) — the validity window has closed`,
         "ttl",
       ),
     );

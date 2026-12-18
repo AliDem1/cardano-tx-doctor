@@ -3,8 +3,8 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-> **Status: MVP verified** — 45/45 unit tests + 15/15 live smoke checks against
-> preprod/mainnet (2026-12-18). Design, evidence, and verified API facts:
+> **Status: MVP verified** — 51/51 unit tests + 23/23 live smoke checks against
+> preprod/mainnet/preview (2026-12-18). Design, evidence, and verified API facts:
 > [SPEC.md](SPEC.md)
 
 Answers the two questions Cardano devs ask most, in one tool:
@@ -89,8 +89,8 @@ only), no wallet code paths. The doctor diagnoses; it never operates on your wal
 ## Development
 
 ```bash
-npm test                                # 45 offline unit tests (fixtures: real preprod script tx + captured params)
-npm run smoke                           # 15 live end-to-end CLI checks (read-only, keyless)
+npm test                                # 51 offline unit tests (fixtures: real preprod script tx + captured params)
+npm run smoke                           # 23 live end-to-end CLI checks across mainnet/preprod/preview (read-only, keyless)
 npx tsx test/calibrate-minada.ts        # min-ADA formula verification vs live mainnet UTxOs
 npm run typecheck
 ```

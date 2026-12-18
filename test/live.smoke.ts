@@ -13,6 +13,8 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { decodeTx } from "../src/decode.js";
+import { KoiosClient } from "../src/koios.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fix = (name: string): string =>
@@ -20,6 +22,7 @@ const fix = (name: string): string =>
 
 const scriptHash = fix("tx-preprod-script.hash");
 const scriptFile = fileURLToPath(new URL("./fixtures/tx-preprod-script.hex", import.meta.url));
+const scriptHex = fix("tx-preprod-script.hex");
 const zeros = "0".repeat(64);
 
 let failures = 0;
@@ -166,6 +169,108 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
 {
   const r = run(["status", scriptHash, "--network", "preprod"]);
   check("human status output renders CONFIRMED", r.code === 0 && /CONFIRMED/.test(r.out), `code=${r.code}`);
+}
+
+// 10. mainnet live paths (discovered at runtime — read-only, keyless)
+{
+  const koios = new KoiosClient("mainnet");
+  const blocks = await koios.blocks();
+  let plain: { hash: string; hex: string } | null = null;
+  let script: { hash: string; hex: string } | null = null;
+  outer: for (const b of blocks.slice(0, 40)) {
+    if (!b.hash || !b.tx_count) continue;
+    const txs = (await koios.blockTxs(b.hash)) as { tx_hash: string }[];
+    const hashes = txs.slice(0, 6).map((t) => t.tx_hash);
+    if (hashes.length === 0) continue;
+    const cborMap = await koios.txCbor(hashes);
+    for (const [h, hex] of cborMap) {
+      try {
+        const t = decodeTx(hex);
+        if (t.plutusScriptVersions.length === 0 && !t.hasNativeScripts && !plain) plain = { hash: h, hex };
+        else if (t.plutusScriptVersions.length > 0 && !script) script = { hash: h, hex };
+      } catch {
+        /* undecodable — skip */
+      }
+      if (plain && script) break outer;
+    }
+  }
+  check("mainnet discovery: found txs with CBOR", Boolean(plain) || Boolean(script));
+
+  if (plain) {
+    const r = run(["status", plain.hash, "--network", "mainnet", "--json"]);
+    const v = verdictOf(r.out);
+    check(
+      "mainnet status → exit 0 / pass / confirmed",
+      r.code === 0 && v?.result === "pass" && v?.lifecycle?.state === "confirmed",
+      `code=${r.code} result=${v?.result}`,
+    );
+    const re = run(["evaluate", plain.hex, "--network", "mainnet", "--json"]);
+    const ve = verdictOf(re.out);
+    check(
+      "mainnet evaluate plain tx → node-verified success path (pass, empty budgets)",
+      re.code === 0 && ve?.result === "pass" && ve?.phase2?.evaluated === true && (ve?.phase2?.budgets?.length ?? -1) === 0,
+      `code=${re.code} result=${ve?.result} evaluated=${ve?.phase2?.evaluated} budgets=${ve?.phase2?.budgets?.length}`,
+    );
+    const rx = run(["explain", plain.hash, "--network", "mainnet", "--json"]);
+    const vx = verdictOf(rx.out);
+    const xcodes: string[] = (vx?.phase1?.findings ?? []).map((f: { code: string }) => f.code);
+    check(
+      "mainnet explain confirmed tx → on-chain note + spent-input findings",
+      vx?.lifecycle?.state === "confirmed" && xcodes.includes("BAD_INPUTS_UTXO"),
+      `state=${vx?.lifecycle?.state} codes=${xcodes.join(",")}`,
+    );
+  }
+
+  if (script) {
+    const r = run(["evaluate", script.hash, "--network", "mainnet", "--json"]);
+    const v = verdictOf(r.out);
+    check(
+      "mainnet evaluate script tx → pass or honest unknown (historical)",
+      (r.code === 0 && v?.result === "pass" && v?.phase2?.evaluated === true) ||
+        (r.code === 1 && v?.result === "unknown" && v?.phase2?.errors?.[0]?.kind === "EVALUATION_CONTEXT_UNAVAILABLE"),
+      `code=${r.code} result=${v?.result} kind=${v?.phase2?.errors?.[0]?.kind}`,
+    );
+  }
+}
+
+// 11. preview network live path
+{
+  const koios = new KoiosClient("preview");
+  const blocks = await koios.blocks();
+  let h: string | null = null;
+  for (const b of blocks.slice(0, 20)) {
+    if (!b.hash || !b.tx_count) continue;
+    const txs = (await koios.blockTxs(b.hash)) as { tx_hash: string }[];
+    if (txs.length > 0) {
+      h = txs[0].tx_hash;
+      break;
+    }
+  }
+  if (h) {
+    const r = run(["status", h, "--network", "preview", "--json"]);
+    const v = verdictOf(r.out);
+    check("preview status → exit 0 / pass", r.code === 0 && v?.result === "pass", `code=${r.code} result=${v?.result}`);
+  } else {
+    check("preview status → skipped (no tx found in sample)", true);
+  }
+}
+
+// 12. explain with an inline CBOR-hex argument (same verdict as the file path)
+{
+  const r = run(["explain", scriptHex, "--network", "preprod", "--json"]);
+  const v = verdictOf(r.out);
+  check(
+    "explain inline CBOR hex → same tx hash + findings as file",
+    v?.tx?.hash === scriptHash && (v?.phase1?.findings?.length ?? 0) >= 2,
+    `hash=${String(v?.tx?.hash).slice(0, 12)} findings=${v?.phase1?.findings?.length}`,
+  );
+}
+
+// 13. missing file → tool error, exit 2
+{
+  const r = run(["explain", "/nonexistent/cardano-tx-doctor/tx.hex", "--network", "preprod", "--json"]);
+  const v = verdictOf(r.out);
+  check("explain missing file → exit 2 / status error", r.code === 2 && v?.status === "error", `code=${r.code} status=${v?.status}`);
 }
 
 console.log(results.join("\n"));
