@@ -37,6 +37,13 @@ export const LEGACY_BLOCKFROST_BASES: Record<Network, string> = {
 const TIMEOUT_MS = 20_000;
 const HEX = /^[0-9a-fA-F]+$/;
 
+/** Official Blockfrost shutdown dates (announcement, 2026-12-01). */
+const CLOSED_ON: Record<Network, string> = {
+  preview: "2026-12-15",
+  preprod: "2026-12-30",
+  mainnet: "2027-01-31",
+};
+
 export class BlockfrostClient {
   constructor(
     private readonly network: Network,
@@ -45,10 +52,31 @@ export class BlockfrostClient {
   ) {}
 
   private async get(path: string): Promise<Response> {
-    return fetch(this.base + path, {
-      headers: { project_id: this.key },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    try {
+      return await fetch(this.base + path, {
+        headers: { project_id: this.key },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw new Error(
+        `Provider request failed: ${e instanceof Error ? e.message : String(e)}. ` +
+          `If pointing at a legacy blockfrost.io base: note blockfrost.io ${this.network} closed ` +
+          `${CLOSED_ON[this.network]} (announcement 2026-12-01); the default provider is Demeter and ` +
+          `keyless paths never contact either host.`,
+      );
+    }
+  }
+
+  /** Shutdown-aware hint for HTTP 410 Gone (closed networks answer this). */
+  private shutdownHint(status: number): string {
+    if (status === 410) {
+      return (
+        ` — blockfrost.io ${this.network} closed on ${CLOSED_ON[this.network]} (HTTP 410 Gone; ` +
+        "announcement 2026-12-01). Use the default Demeter provider (no flag) or a live " +
+        "Blockfrost-compatible --provider-base; keyless paths never contact either host."
+      );
+    }
+    return "";
   }
 
   private authHint(status: number): string {
@@ -68,7 +96,9 @@ export class BlockfrostClient {
     const r = await this.get(`/txs/${hash}/cbor`);
     if (r.status === 404) return null;
     if (!r.ok) {
-      throw new Error(`Provider /txs/${hash}/cbor -> HTTP ${r.status}${this.authHint(r.status)}`);
+      throw new Error(
+        `Provider /txs/${hash}/cbor -> HTTP ${r.status}${this.authHint(r.status)}${this.shutdownHint(r.status)}`,
+      );
     }
     const text = (await r.text()).trim();
     if (HEX.test(text) && text.length % 2 === 0) return text.toLowerCase();
@@ -84,7 +114,9 @@ export class BlockfrostClient {
     const r = await this.get(`/mempool/${hash}`);
     if (r.status === 404) return false;
     if (!r.ok) {
-      throw new Error(`Provider /mempool/${hash} -> HTTP ${r.status}${this.authHint(r.status)}`);
+      throw new Error(
+        `Provider /mempool/${hash} -> HTTP ${r.status}${this.authHint(r.status)}${this.shutdownHint(r.status)}`,
+      );
     }
     return true;
   }
