@@ -312,6 +312,28 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
   );
 }
 
+// 15. --provider-base override reaches the client (differential: Koios answers 404 on
+// that path → "gone", vs the Demeter default → provider-error in check 2b)
+{
+  const r = run(["status", zeros, "--network", "preprod", "--blockfrost", "fake-key", "--provider-base", "https://api.koios.rest/api/v0", "--json"]);
+  const v = verdictOf(r.out);
+  check(
+    "--provider-base override reaches client (Koios 404 → gone, not provider-error)",
+    r.code === 1 && v?.lifecycle?.mempool === "gone",
+    `code=${r.code} mempool=${v?.lifecycle?.mempool}`,
+  );
+}
+
+// 16. human rendering for explain/evaluate + --version
+{
+  const re = run(["explain", scriptFile, "--network", "preprod"]);
+  check("explain human output renders findings", re.code === 1 && /Phase-1/.test(re.out) && /BAD_INPUTS_UTXO/.test(re.out), `code=${re.code}`);
+  const ra = run(["evaluate", scriptFile, "--network", "preprod"]);
+  check("evaluate human output renders phase-2", ra.code === 1 && /Phase-2/.test(ra.out), `code=${ra.code}`);
+  const rv = run(["--version"]);
+  check("--version prints 0.1.0", rv.code === 0 && /0\.1\.0/.test(rv.out), `out=${rv.out.slice(0, 20)}`);
+}
+
 console.log(results.join("\n"));
 console.log(`\n${results.length - failures}/${results.length} checks passed`);
 process.exit(failures === 0 ? 0 : 1);

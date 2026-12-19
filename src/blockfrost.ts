@@ -100,11 +100,15 @@ export class BlockfrostClient {
         `Provider /txs/${hash}/cbor -> HTTP ${r.status}${this.authHint(r.status)}${this.shutdownHint(r.status)}`,
       );
     }
-    const text = (await r.text()).trim();
-    if (HEX.test(text) && text.length % 2 === 0) return text.toLowerCase();
-    // Raw bytes response: convert to hex.
-    const buf = Buffer.from(text, "binary");
-    return buf.length > 0 ? buf.toString("hex") : null;
+    // The response is either a hex string (Blockfrost convention) or raw CBOR
+    // bytes. Read as bytes FIRST: if they decode as clean UTF-8 that is pure
+    // hex, that IS the hex payload; otherwise the bytes are binary and get
+    // hex-encoded. (The previous text()-then-latin1 approach corrupted real
+    // binary payloads — UTF-8 decoding is lossy for bytes > 0x7F.)
+    const bytes = Buffer.from(await r.arrayBuffer());
+    const asText = bytes.toString("utf8").trim();
+    if (HEX.test(asText) && asText.length % 2 === 0) return asText.toLowerCase();
+    return bytes.length > 0 ? bytes.toString("hex") : null;
   }
 
   /** true while the tx is in the provider's mempool view (HTTP 200); false once it

@@ -3,8 +3,8 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-**Status: MVP verified end-to-end (2026-12-18)** — 55/55 offline unit tests,
-25/25 live smoke checks (mainnet/preprod/preview), 19/19 stress/robustness checks,
+**Status: MVP verified end-to-end (2026-12-18, full re-verification 2026-12-19)** — 62/62 offline unit tests,
+29/29 live smoke checks (mainnet/preprod/preview), 19/19 stress/robustness checks,
 a 14/14 real-world verification round (random fresh mainnet tx through all commands,
 verdicts cross-checked against raw Koios via an independent HTTP stack, crafted
 fee-manipulated tx firing FEE_TOO_SMALL/VALUE_NOT_CONSERVED with hand-verified exact
@@ -250,8 +250,8 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 6. ✅/⚠ `evaluateTransaction`: forwarding verified keyless (structured errors, budgets schema); **historical-tx happy path NOT achievable keylessly** (inline-datum context, 3110) → honest `unknown` verdict shipped; budget happy-path deferred to V2 devnet CI (see §5.4)
 7. ✅ min-ADA calibrated: CIP-55 formula `(160+size)×4310` verified on **660 live mainnet outputs across repeated runs (353 + 307), 0 violations** (sizes 37–88 B; tightest margin across runs: 930 lovelace at size 37 — a true boundary case) + worked-example vector (67 B → 978,370) + datum-aware encoding check (213 B with datum vs 74 B stripped)
 8. ✅ Scaffold smoke: install, `tsc --noEmit` green, `--help`, exit codes 0/1/2 verified live
-9. ✅ Unit tests: **55/55 green** (rules incl. TTL boundary, taxonomy, minada, decode, forensics incl. provider-error honesty, evaluate, state-membership, fee-manipulation regressions with exact hand-verified numbers + zero-findings positive control — offline, fixture-pinned)
-10. ✅ Live smoke: **25/25 green** — status/explain/evaluate on **mainnet + preprod + preview**; phase-2 **success path verified live** (plain mainnet tx → evaluated, empty budgets, pass); bad-provider-key → `provider-error`; invalid `--network` → parseable error verdict; JSON + human; failure codes; exit codes 0/1/2; inline-hex + file + hash sources; missing-file tool error
+9. ✅ Unit tests: **62/62 green** (rules incl. TTL boundary + reference-inputs surcharge note, taxonomy, minada, decode, forensics incl. provider-error honesty, evaluate, state-membership, fee-manipulation regressions with exact hand-verified numbers + zero-findings positive control, provider-client encoding/hints via stubbed fetch — offline, fixture-pinned)
+10. ✅ Live smoke: **29/29 green** — status/explain/evaluate on **mainnet + preprod + preview**; phase-2 **success path verified live** (plain mainnet tx → evaluated, empty budgets, pass); bad-provider-key → `provider-error`; `--provider-base` wiring differential (Koios 404 → `gone` vs Demeter 401 → `provider-error`); invalid `--network` → parseable error verdict; human rendering (status/explain/evaluate); `--version`; JSON + human; failure codes; exit codes 0/1/2; inline-hex + file + hash sources; missing-file tool error
 11. ⬜ Yaci devnet E2E in CI (contention-lab workflow pattern) — V2, carries the §7.6 budget happy-path
 12. ⬜ Fee formula w/ reference-scripts surcharge (`minFeeReferenceScripts`) — not modeled; explain adds an explicit note when reference inputs are present
 13. ✅ Conway collateral params confirmed keyless (`collateralPercentage=150`, `maxCollateralInputs=3`, ex-unit limits) + `total_collateral = Σcollateral − Σreturn` relation verified on fixture

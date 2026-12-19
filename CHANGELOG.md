@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: semver.
 
+## [Unreleased]
+
+### Fixed
+- `txCbor` raw-binary response handling: the previous `text()`→latin1 path corrupted
+  CBOR payloads containing bytes > 0x7F (lossy UTF-8 decoding); now reads bytes
+  first and detects hex-string vs binary responses correctly. Pinned by
+  stubbed-fetch unit tests.
+
+### Added
+- Shutdown-aware provider errors (blockfrost.io): HTTP 410 responses and fetch
+  failures now name the network's closure date and point to Demeter/keyless paths.
+- Provider-client unit suite (6 tests: hex/binary encoding, 404/401/410 hints,
+  mempool semantics) + reference-inputs surcharge-note rule test.
+- Smoke suite extended to 29 checks: `--provider-base` wiring differential,
+  human rendering (explain/evaluate), `--version`.
+- Weekly scheduled CI ("Live smoke (scheduled)") re-verifying against live
+  networks after provider/network changes (blockfrost.io closure Dec 2026–Jan 2027).
+- Discoverability: search-optimized repository description, 17 topics, README
+  hook with common search terms.
+
 ## [0.1.0] — 2026-12-18
 
 First verified release.

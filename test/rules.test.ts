@@ -17,6 +17,7 @@ const params: ProtocolParams = {
   collateralPercentage: 150,
   maxCollateralInputs: 3,
   maxExUnitsPerTx: { mem: 16500000n, cpu: 10000000000n },
+  refScriptFee: { base: 15, range: 25600, multiplier: 1.2 },
   costModels: {},
 };
 // requiredFee at size 400 = 155381 + 44*400 = 172981; fee 200000 passes.
@@ -46,6 +47,13 @@ function baseState(over: Partial<RuleState> = {}): RuleState {
 }
 
 const codes = (f: { findings: { code: string }[] }): string[] => f.findings.map((x) => x.code);
+
+test("reference inputs present → surcharge note emitted (base fee check unaffected)", () => {
+  const tx = baseTx({ referenceInputs: [{ txId: "c".repeat(64), index: 0, ref: `${"c".repeat(64)}#0` }] });
+  const r = runPhase1(tx, baseState(), params, [100n]);
+  assert.ok(r.notes.some((n) => /reference-scripts surcharge/i.test(n)));
+  assert.equal(r.findings.length, 0);
+});
 
 test("happy path: no findings", () => {
   const r = runPhase1(baseTx(), baseState(), params, [100n]);
