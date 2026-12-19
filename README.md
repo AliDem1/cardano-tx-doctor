@@ -142,8 +142,11 @@ npx tsx test/calibrate-minada.ts        # min-ADA formula verification vs live m
 ```
 
 CI (GitHub Actions) runs the offline suites — typecheck, unit tests, build, built-CLI
-sanity — on every push. The live suites hit rate-limited public endpoints and run
-locally by design.
+sanity — on every push. A **weekly scheduled run** additionally re-executes the live
+smoke suite automatically, so provider drift or network shutdowns (e.g. blockfrost.io's
+staged closure, Dec 2026 – Jan 2027) get caught without anyone remembering to check.
+The live suites are keyless and read-only (Koios endpoints + one invalid-key Demeter
+probe); run them locally any time with `npm run smoke` / `npm run stress`.
 
 ## Project
 
