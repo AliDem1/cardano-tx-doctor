@@ -1,0 +1,27 @@
+name: Live smoke (scheduled)
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC — auto re-verifies the live suites after provider/network changes (e.g. blockfrost.io staged closure Dec 2026 / Jan 2027)
+  workflow_dispatch: # manual: Actions tab → Live smoke (scheduled) → Run workflow
+
+jobs:
+  smoke:
+    name: live smoke suite (keyless, read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: live smoke (Koios mainnet/preprod/preview + Demeter invalid-key path)
+        run: npm run smoke
+# Notes: the suite is keyless and read-only. It touches Koios public endpoints and
+# one invalid-key probe against Demeter (expects HTTP 401 → provider-error verdict).
+# An occasional red run may be transient public-tier throttling — re-run via
+# workflow_dispatch before investigating; persistent red means provider drift.
