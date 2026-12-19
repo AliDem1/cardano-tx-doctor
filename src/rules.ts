@@ -34,9 +34,13 @@ export function runPhase1(
   params: ProtocolParams,
   outputSizesBytes: bigint[],
   recomputeSdh?: () => string | undefined,
+  nodeSizeBytes?: number,
 ): Phase1Result {
   const findings: Finding[] = [];
   const notes: string[] = [];
+  // Node-measured size when known (Koios tx_size — the ledger's fee basis; see the
+  // fee note below). Drafts / unknown-size cases fall back to the CBOR length.
+  const measuredSize = BigInt(nodeSizeBytes ?? tx.sizeBytes);
 
   // ---- structure ----
   const seen = new Set<string>();
@@ -50,16 +54,9 @@ export function runPhase1(
   }
   if (duplicate) findings.push(finding("DUPLICATE_INPUTS", "the input set contains duplicate references", "inputs"));
 
-  const sorted = [...tx.inputs].sort((a, b) =>
-    a.txId === b.txId ? a.index - b.index : a.txId < b.txId ? -1 : 1,
-  );
-  if (tx.inputs.some((x, idx) => x.ref !== sorted[idx]?.ref)) {
-    findings.push(finding("INPUT_ORDER", "inputs are not in canonical order (by tx id, then index)", "inputs"));
-  }
-
-  if (tx.sizeBytes > params.maxTxSize) {
+  if (measuredSize > BigInt(params.maxTxSize)) {
     findings.push(
-      finding("TX_TOO_LARGE", `transaction is ${tx.sizeBytes} bytes; max_transaction_size is ${params.maxTxSize}`, "tx"),
+      finding("TX_TOO_LARGE", `transaction is ${measuredSize} bytes; max_transaction_size is ${params.maxTxSize}`, "tx"),
     );
   }
 
@@ -76,12 +73,17 @@ export function runPhase1(
   }
 
   // ---- fee ----
-  const requiredFee = params.minFeeB + params.minFeeA * BigInt(tx.sizeBytes);
+  // The ledger measures the SUBMITTED tx size. Koios tx_size matches its fee math
+  // exactly (verified over 125 confirmed mainnet txs: exact-minimum-fee txs satisfy
+  // fee == minFeeB + minFeeA×tx_size precisely; the /tx_cbor length runs exactly
+  // 1 byte larger — a storage artifact — and false-positived 8 of 125). Drafts
+  // fall back to the CBOR length.
+  const requiredFee = params.minFeeB + params.minFeeA * measuredSize;
   if (tx.fee < requiredFee) {
     findings.push(
       finding(
         "FEE_TOO_SMALL",
-        `fee ${tx.fee} < required ${requiredFee} (minFeeConstant ${params.minFeeB} + minFeeCoefficient ${params.minFeeA} × ${tx.sizeBytes} bytes) — short by ${requiredFee - tx.fee} lovelace`,
+        `fee ${tx.fee} < required ${requiredFee} (minFeeConstant ${params.minFeeB} + minFeeCoefficient ${params.minFeeA} × ${measuredSize} bytes) — short by ${requiredFee - tx.fee} lovelace`,
         "fee",
       ),
     );

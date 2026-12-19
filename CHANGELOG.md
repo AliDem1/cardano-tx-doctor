@@ -6,6 +6,16 @@ Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: sem
 ## [Unreleased]
 
 ### Fixed
+- Removed the `INPUT_ORDER` static check: the ledger does not enforce input
+  ordering (sorting is a client-side convention). Live fuzzing caught it flagging
+  8 of 120 confirmed mainnet transactions — every flag a false positive. The smoke
+  suite's false-positive whitelist guard is what caught it; pinned by a regression
+  test asserting unsorted inputs stay silent.
+- Fee/size rules now use the node-measured tx size (Koios `tx_size`) when available:
+  the `/tx_cbor` length runs exactly 1 byte larger (storage artifact, 125/125 txs),
+  false-positiving `FEE_TOO_SMALL` on exact-minimum-fee confirmed txs (8 of 125 in a
+  live scan; 0 with `tx_size`). Caught by live fuzzing via the smoke false-positive
+  guard; pinned by a unit test using a real example tx.
 - `txCbor` raw-binary response handling: the previous `text()`→latin1 path corrupted
   CBOR payloads containing bytes > 0x7F (lossy UTF-8 decoding); now reads bytes
   first and detects hex-string vs binary responses correctly. Pinned by

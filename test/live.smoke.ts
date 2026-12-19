@@ -39,7 +39,7 @@ interface RunResult {
   out: string; // stdout only (verdict JSON lives here, even on non-zero exit)
   err: string;
 }
-function run(args: string[]): RunResult {
+function runOnce(args: string[]): RunResult {
   try {
     const out = execFileSync("npx", ["tsx", "src/cli.ts", ...args], {
       cwd: root,
@@ -51,6 +51,29 @@ function run(args: string[]): RunResult {
     const err = e as { status?: number; stdout?: string; stderr?: string; message?: string };
     return { code: err.status ?? 1, out: err.stdout ?? "", err: `${err.stderr ?? ""}${err.message ?? ""}` };
   }
+}
+
+// Transient infrastructure failures (public-tier throttling, socket resets, timeouts)
+// get ONE retry after a short pause. VERDICT results (fail/unknown with real content)
+// and genuine tool errors are never retried — a red check must mean a real signal.
+// (Motivation: observed once in a 5-run battery on 2026-12-20 — 1 transient Koios
+// failure among 145 checks; every other run green.)
+const TRANSIENT_INFRA =
+  /HTTP 429|HTTP 5\d\d|fetch failed|socket|ECONNRESET|ETIMEDOUT|EAI_AGAIN|aborted|timed out/i;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function run(args: string[]): RunResult {
+  const first = runOnce(args);
+  const v = verdictOf(first.out);
+  const isTransient =
+    (v?.status === "error" && TRANSIENT_INFRA.test(String(v.error ?? ""))) ||
+    (v === null && first.code !== 0 && TRANSIENT_INFRA.test(first.err));
+  if (!isTransient) return first;
+  sleepSync(3000);
+  return runOnce(args);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function verdictOf(out: string): any {
@@ -244,7 +267,7 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
     check(
       "mainnet explain valid tx → on-chain note + ONLY expected findings (no false positives)",
       vx?.lifecycle?.state === "confirmed" && xcodes.includes("BAD_INPUTS_UTXO") && xcodes.every((c) => ALLOWED.has(c)),
-      `state=${vx?.lifecycle?.state} codes=${xcodes.join(",")}`,
+      `state=${vx?.lifecycle?.state} codes=${xcodes.join(",")} tx=${plain.hash.slice(0, 12)}`,
     );
   }
 

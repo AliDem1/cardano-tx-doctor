@@ -15,7 +15,7 @@ import { renderHuman, renderJson, exitCode } from "./report.js";
 import { runPhase1 } from "./rules.js";
 import { loadState, refsInCurrentSet } from "./state.js";
 import { finding } from "./taxonomy.js";
-import { NETWORKS, type DecodedTx, type Network, type Verdict } from "./types.js";
+import { NETWORKS, type DecodedTx, type Network, type TxInfoRow, type Verdict } from "./types.js";
 
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const HEX = /^[0-9a-fA-F]+$/;
@@ -113,37 +113,42 @@ async function cmdExplain(sourceArg: string, opts: { network: Network; json?: bo
 
   const [params, state] = await Promise.all([koios.protocolParams(), loadState(tx, koios)]);
   const sizes = outputSizes(src.hex);
+
+  // Inclusion cross-reference + node-measured size. Koios tx_size is the ledger's
+  // fee basis (the /tx_cbor length runs exactly 1 byte larger — a storage artifact
+  // that false-positived exact-minimum-fee txs; verified over 125 confirmed txs).
+  const hash = src.hash ?? tx.hash;
+  let infoRow: TxInfoRow | undefined;
+  if (hash && HEX64.test(hash)) {
+    try {
+      infoRow = (await koios.txInfo([hash]))?.[0];
+    } catch {
+      /* inclusion check is best-effort */
+    }
+  }
+  const nodeSizeBytes = infoRow && typeof infoRow.tx_size === "number" ? infoRow.tx_size : undefined;
+
   const { findings, notes } = runPhase1(
     tx,
     state,
     params,
     sizes,
     () => recomputeScriptDataHash(src.hex, params),
+    nodeSizeBytes,
   );
 
-  // Inclusion cross-reference: explaining an already-confirmed tx naturally shows
-  // spent inputs — label that so findings aren't misread.
-  const hash = src.hash ?? tx.hash;
   let lifecycle: Verdict["lifecycle"];
   const allNotes = [...notes];
-  if (hash && HEX64.test(hash)) {
-    try {
-      const info = await koios.txInfo([hash]);
-      const row = info?.[0];
-      if (row && row.block_height !== undefined) {
-        lifecycle = {
-          state: "confirmed",
-          blockHeight: row.block_height,
-          epoch: row.epoch_no,
-          time: row.tx_timestamp ? new Date(Number(row.tx_timestamp) * 1000).toISOString() : undefined,
-        };
-        allNotes.push(
-          "this transaction is ALREADY ON-CHAIN — 'spent input' / expiry findings are expected for confirmed transactions (its own inputs are consumed by it). Explain answers: 'would this submit cleanly right now?'",
-        );
-      }
-    } catch {
-      /* inclusion check is best-effort */
-    }
+  if (infoRow && infoRow.block_height !== undefined) {
+    lifecycle = {
+      state: "confirmed",
+      blockHeight: infoRow.block_height,
+      epoch: infoRow.epoch_no,
+      time: infoRow.tx_timestamp ? new Date(Number(infoRow.tx_timestamp) * 1000).toISOString() : undefined,
+    };
+    allNotes.push(
+      "this transaction is ALREADY ON-CHAIN — 'spent input' / expiry findings are expected for confirmed transactions (its own inputs are consumed by it). Explain answers: 'would this submit cleanly right now?'",
+    );
   }
 
   const result = findings.length === 0 ? "pass" : "fail";
@@ -160,7 +165,7 @@ async function cmdExplain(sourceArg: string, opts: { network: Network; json?: bo
     command: "explain",
     network: opts.network,
     result,
-    tx: { hash: hash || undefined, sizeBytes: tx.sizeBytes, fee: String(tx.fee) },
+    tx: { hash: hash || undefined, sizeBytes: nodeSizeBytes ?? tx.sizeBytes, fee: String(tx.fee) },
     phase1: { kind: "static-precheck", checked: true, findings, ...(allNotes.length ? { notes: allNotes } : {}) },
     ...(lifecycle ? { lifecycle } : {}),
     triage,

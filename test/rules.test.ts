@@ -77,6 +77,20 @@ test("fee 1 lovelace short → FEE_TOO_SMALL with exact shortfall", () => {
   assert.equal(f.nodeCode, "FeeTooSmallUTxO");
 });
 
+test("node-measured size governs the fee check (Koios tx_size; CBOR length runs +1 byte)", () => {
+  // Real example (confirmed mainnet tx 73edcdf0…, 2026-12-20 scan): fee equals the
+  // exact minimum on the node-measured size; the CBOR length (+1 byte) would
+  // false-positive. 155381 + 44×575 = 180681 = fee.
+  const tx = baseTx({ sizeBytes: 576, fee: 180681n });
+  const state = baseState({ refValue: () => 2180681n }); // outputs 2000000 + fee → balance-consistent
+  const withNode = runPhase1(tx, state, params, [100n], undefined, 575);
+  assert.equal(withNode.findings.find((f) => f.code === "FEE_TOO_SMALL"), undefined);
+  const without = runPhase1(tx, state, params, [100n]);
+  const f = without.findings.find((x) => x.code === "FEE_TOO_SMALL");
+  assert.ok(f);
+  assert.match(f.message, /short by 44 lovelace/);
+});
+
 test("output below min-ADA → OUTPUT_TOO_SMALL with exact shortfall (balance kept valid)", () => {
   const tx = baseTx({ outputs: [{ address: "addr1x", amount: { coin: 1000000n } }] });
   const r = runPhase1(tx, baseState({ refValue: () => 1200000n }), params, [100n]);
@@ -198,7 +212,11 @@ test("duplicate inputs → DUPLICATE_INPUTS (balance kept valid via per-ref valu
   assert.equal(r.findings.find((x) => x.code === "VALUE_NOT_CONSERVED"), undefined);
 });
 
-test("non-canonical input order → INPUT_ORDER", () => {
+// Regression guard: the ledger does NOT enforce input ordering (sorting is a
+// client-side convention). A former INPUT_ORDER rule flagged 8 of 120 confirmed
+// live mainnet txs — every one a false positive; removed 2026-12-20 after live
+// fuzzing caught it via the smoke suite's false-positive whitelist.
+test("unsorted inputs are NOT a finding (ledger does not enforce order)", () => {
   const tx = baseTx({
     inputs: [
       { txId: B, index: 0, ref: `${B}#0` },
@@ -206,7 +224,8 @@ test("non-canonical input order → INPUT_ORDER", () => {
     ],
   });
   const r = runPhase1(tx, baseState({ refValue: () => 1100000n }), params, [100n]);
-  assert.ok(codes(r).includes("INPUT_ORDER"));
+  assert.equal(r.findings.find((f) => f.code === "INPUT_ORDER"), undefined);
+  assert.equal(r.findings.length, 0);
 });
 
 test("oversized tx → TX_TOO_LARGE (fee kept sufficient)", () => {

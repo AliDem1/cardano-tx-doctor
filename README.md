@@ -103,7 +103,7 @@ mainnet outputs across repeated runs, 0 violations) · validity window · collat
 /total (`total_collateral = Σcollateral − Σreturn`, verified) · required signers vs
 witnesses (BLAKE2b-224 key-hash derivation, verified) · script_data_hash recomputation
 (`PPViewHashesDontMatch` — byte-verified against an on-chain value) · tx size ·
-duplicate/canonical ordering. Node error names appear **only where verified against
+duplicate inputs. Node error names appear **only where verified against
 real rejections**; structural checks are labelled as such. Findings carry `retryable`
 + triage per the [official portal table](https://developers.cardano.org/docs/developers/curriculum/start-building/transaction-failures).
 

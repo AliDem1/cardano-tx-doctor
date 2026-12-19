@@ -105,12 +105,6 @@ export const TAXONOMY: Record<string, TaxonomyEntry> = {
     retryable: false,
     hint: "Inputs must be unique.",
   },
-  INPUT_ORDER: {
-    nodeCode: null,
-    triage: "fix-build",
-    retryable: false,
-    hint: "Inputs must be in canonical order (by transaction id, then index).",
-  },
   EX_UNITS_EXCEEDED: {
     nodeCode: null,
     triage: "fix-script",

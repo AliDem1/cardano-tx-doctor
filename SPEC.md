@@ -89,6 +89,7 @@ cardano-debug-mcp lacks.
 | Prototype `collateral_return` is an **OUTPUT** (`{address, amount}`), not a ref; ledger relation `total_collateral = Σ(collateral) − Σ(collateral return coins)` verified exactly on the fixture (5698273 − 5221700 = 476573) | live fixture verification |
 | Ogmios `additionalUtxoSet` = `[[{transaction:{id},output:{index}}, {address,value}]]` (schema-accepted); historical script-tx evaluation still fails 3110 ("extraneous redeemers") because inline datums need JSON-form representation (CBOR-hex datum variants rejected) → §7.6 resolution | live probes + ogmios.dev docs/changelog |
 | Mesh wrapper quirks: `Transaction.fromCbor().body()/.witnessSet()` use camelCase accessors; output-wrapper `toCore()` returns a plain object — use `toCbor().length/2` for exact output bytes | live exploration |
+| Koios `tx_size` (tx_info) vs `/tx_cbor` length: the CBOR length runs exactly **+1 byte** on **125/125** sampled confirmed mainnet txs (storage artifact). `tx_size` is the ledger's fee basis — exact-minimum-fee txs satisfy `fee == minFeeB + minFeeA×tx_size` precisely; the tx_size rule flagged **0/125** vs **8/125** false positives from CBOR length → fee/size rules use `tx_size` when available (CBOR length for drafts) | live scan 2026-12-20 |
 
 ## 5. Design
 
