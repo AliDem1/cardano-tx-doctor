@@ -13,8 +13,13 @@ CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves fu
 
 Answers the two questions Cardano devs ask most, in one tool:
 
-- **"Where did my transaction go?"** → `status`
+- **"Where did my transaction go?"** → `status` — confirmed, pending, dropped, or already included
 - **"Why won't/wouldn't this submit — and what do I fix?"** → `explain` + `evaluate`
+
+If you've ever pasted a `ShelleyTxValidationError` dump into a search engine, wondered
+whether a *failed* transaction actually landed on chain, or wanted to *simulate* a
+tx against live chain state before signing — this is that tool: debug Cardano
+transactions and smart-contract (Plutus) script errors without running a node.
 
 ## Run
 
