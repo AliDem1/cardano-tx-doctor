@@ -51,7 +51,7 @@ Exit codes: `0` pass/confirmed · `1` findings / verdict fail/unknown · `2` too
 ```
 cardano-tx-doctor — explain 9dd985d020…d699f90b (preprod)
 
-  Tx:         2791 bytes, fee 317715 lovelace
+  Tx:         2790 bytes, fee 317715 lovelace
   State:      CONFIRMED — block 5543608, epoch 332, 2026-12-18T11:08:40.000Z
   Phase-1:    2 finding(s) (static pre-check)
 
@@ -61,13 +61,14 @@ cardano-tx-doctor — explain 9dd985d020…d699f90b (preprod)
       again. If this transaction was submitted earlier and timed out, check the chain
       first: it may already be included…
   ✗ OUTSIDE_VALIDITY_INTERVAL (node: OutsideValidityIntervalUTxO) — TTL slot 141908998
-    is 27528 slot(s) behind the tip (141936526)
+    is 167248 slot(s) behind the tip (142076246)
       hint: The validity window does not cover the current slot. Rebuild with a fresh TTL.
   note: this transaction is ALREADY ON-CHAIN — 'spent input' / expiry findings are
-    expected for confirmed transactions. Explain answers: 'would this submit cleanly
-    right now?'
+    expected for confirmed transactions (its own inputs are consumed by it). Explain
+    answers: 'would this submit cleanly right now?'
 
   Verdict:      FAIL — triage: rebuild
+  Next:       cardano-tx-doctor evaluate 9dd985d0…99f90b --network preprod  (node-verified phase-2)
 ```
 
 ## For AI agents & scripts
