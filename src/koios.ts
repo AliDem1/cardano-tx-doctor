@@ -9,7 +9,6 @@
  *   POST /utxo_info        {"_utxo_refs": ["hash#index", ...]}
  *   POST /address_utxos    {"_addresses": [...]}
  *   POST /address_txs      {"_addresses": [...]}
- *   GET  /epoch_params
  *   GET  /blocks           summarised recent blocks, latest first (verified: 1000 rows)
  *   POST /ogmios           {"jsonrpc":"2.0","method":"...","params":{...}}
  * Public tier is rate limited (HTTP 429) -> exponential backoff, per-run caching.

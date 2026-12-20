@@ -112,9 +112,9 @@ cardano-tx-doctor evaluate <cborHex|file.cbor|txHash> [--network …] [--json] [
 
 ```
 src/cli.ts        commander entry: status | explain | evaluate; option parsing; exit codes
-src/koios.ts      keyless client: tip, block_txs, tx_info, tx_cbor, tx_status, tx_utxos,
-                  utxo_info, address_utxos, epoch_params, ogmios() forwarder;
-                  429 exponential backoff (≤3), timeouts, per-run caching of tip+params
+src/koios.ts      keyless client: tip, blocks, block_txs, tx_info, tx_cbor, tx_status,
+                  tx_utxos, utxo_info, address_utxos, address_txs, protocolParams (via
+                  ogmios), ogmios() forwarder; 429/5xx backoff (≤3), timeouts, per-run caching
 src/blockfrost.ts optional keyed client (Demeter bases by default, --provider-base override): /txs/{hash}/cbor, /mempool/{hash} (only when key given)
 src/decode.ts     @meshsdk/core-cst: CBOR → tx model (inputs, outputs, fee, ttl, witnesses,
                   redeemers, datums, scripts, cost models, reference scripts), tx id, tx size
@@ -134,18 +134,21 @@ KISS: one HTTP concern per module; rules are pure (testable offline); I/O at the
 
 Each check emits `{code, nodeCode, message, hint, retryable, fieldPath?}`:
 
-| Check | Node code | Computation (params from §4, keyless) |
+| Check (our code) | `nodeCode` emitted | Computation (params from §4, keyless) |
 |---|---|---|
-| Input resolution | `BadInputsUTxO` | every input present in current UTxO set (`/utxo_info` by ref; `/address_utxos` fallback); if spent → forensics: who consumed it (§5.5) |
-| Value conservation | `ValueNotConservedUTxO` | Σinputs + Σwithdrawals == Σoutputs + fee + Σdeposits (Conway: stake/pool reg deposits, proposal deposits); report exact delta |
-| Fee sufficiency | `FeeTooSmallUTxO` | fee ≥ minFeeConstant + minFeeCoefficient × txSize (+ reference-scripts surcharge when applicable — formula verification §7.12); report exact shortfall |
-| Min-ADA per output | `OutputTooSmallUTxO` | minAda(output) vs lovelace — calibrated formula (§7.7); report per-output shortfall |
-| Validity window | `OutsideValidityIntervalUTxO` | ttl vs tip `abs_slot`; report slots expired |
-| Collateral (script txs) | `InsufficientCollateral` / `NoCollateralInputs` | collateral inputs present? Σcollateral ≥ fee × collateralPercentage (param verification §7.9) |
-| Required signers | `MissingRequiredSigners` | Conway `required_signers` ⊆ vkey/script witnesses |
-| Script data hash | `PPViewHashesDontMatch` | recompute Blake2b-256(redeemers ‖ datums ‖ cost-model views) via core-cst/@harmoniclabs/cbor vs body field — the #1 SE pain point |
-| Tx size | `MaxTxSizeExceeded` | cbor size ≤ maxTransactionSize (16384) |
-| Structure | `DuplicateInputs`, `NonCanonicalOrder` | unique inputs; canonical input ordering; collateral/input disjointness |
+| Input resolution (`BAD_INPUTS_UTXO`) | `BadInputsUTxO` | every input present in current UTxO set (`/utxo_info` by ref; `/address_utxos` fallback); if spent → forensics: who consumed it (§5.5) |
+| Value conservation (`VALUE_NOT_CONSERVED`) | `ValueNotConservedUTxO` | ADA-only: Σinputs + Σwithdrawals == Σoutputs + fee — exact delta. SKIPS with an honest note when the body carries unmodeled balance-affecting fields (certs/deposits, votes, proposals, treasury/donation — balance-safe whitelist, §4) |
+| Fee sufficiency (`FEE_TOO_SMALL`) | `FeeTooSmallUTxO` | fee ≥ minFeeConstant + minFeeCoefficient × txSize on the NODE-measured size (Koios `tx_size`; CBOR length only for drafts — §4); reference-scripts surcharge not modeled — explicit note when reference inputs are present (§7.12); exact shortfall |
+| Min-ADA per output (`OUTPUT_TOO_SMALL`) | — (ledger name `OutputTooSmallUTxO` not rejection-verified) | minAda(output) vs lovelace — calibrated formula (§7.7); per-output shortfall |
+| Validity window (`OUTSIDE_VALIDITY_INTERVAL`) | `OutsideValidityIntervalUTxO` | expires at slot ≥ ttl vs tip `abs_slot`; validity-start vs tip |
+| Collateral (script txs) | `NoCollateralInputs` / `InsufficientCollateral` / `IncorrectTotalCollateralField` (`COLLATERAL_INPUT_LIMIT` unverified) | presence; Σcollateral ≥ ⌈fee × collateralPercentage/100⌉ (§7.13); count limit; `total_collateral = Σcollateral − Σreturn` (fixture-verified) |
+| Required signers (`MISSING_REQUIRED_SIGNERS`) | — (not rejection-verified) | Conway `required_signers` ⊆ vkey witnesses (BLAKE2b-224 key hashes) |
+| Script data hash (`SCRIPT_DATA_HASH_MISMATCH`) | `PPViewHashesDontMatch` | recompute Blake2b-256(redeemers ‖ datums ‖ cost-model views) via core-cst vs body field — byte-verified on fixture; the #1 SE pain point |
+| Tx size (`TX_TOO_LARGE`) | — (not rejection-verified) | node-measured size ≤ maxTransactionSize |
+| Structure (`DUPLICATE_INPUTS`) | — (not rejection-verified) | unique inputs. NOTE: an input-ORDERING check was removed 2026-12-20 — the ledger does not enforce ordering (live fuzzing: 8/120 confirmed txs false-flagged) |
+
+`nodeCode` is emitted **only** where verified against real rejections (taxonomy.ts is the
+single source of truth); "—" means the check is ours and ships `nodeCode: null`.
 
 Findings are **static pre-checks** and are labelled as such; anything the node can verify
 directly goes through §5.4 and is labelled **node-verified** (§6.4 — never confuse the two).
@@ -199,7 +202,7 @@ utxray-style `status`/`result` separation (tool broke vs verdict failed), but wi
   "status": "ok",                      // ok = tool ran; error = tool broke (exit 2)
   "result": "fail",                    // pass | fail | unknown (exit 0/1)
   "network": "mainnet",
-  "tx": { "hash": "…", "size": 720, "fee": "18728" },
+  "tx": { "hash": "…", "sizeBytes": 2790, "fee": "317715" },
   "phase1": { "kind": "static-precheck", "findings": [
     { "code": "BAD_INPUTS_UTXO", "nodeCode": "BadInputsUTxO",
       "message": "Input 402133b2…#1 is already spent",
@@ -208,7 +211,7 @@ utxray-style `status`/`result` separation (tool broke vs verdict failed), but wi
   "phase2": { "kind": "node-verified", "evaluated": true,
     "budgets": [ { "validator": "spend:0", "mem": 5236222, "cpu": 1212353 } ], "errors": [] },
   "lifecycle": { "state": "not-on-chain", "mempool": "unknown-no-key" },
-  "triage": "rebuild",                 // retry | rebuild | fix-build | fix-script | already-included | unknown
+  "triage": "rebuild",                 // retry | retry-wait | rebuild | fix-build | fix-script | none
   "suggestedCommands": [ "cardano-tx-doctor explain ./tx.cbor --json" ]
 }
 ```
