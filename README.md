@@ -41,8 +41,9 @@ cardano-tx-doctor evaluate <tx.cbor|file|txHash>       # node-verified phase-2 (
 
 Options: `--network mainnet|preprod|preview` (default mainnet) · `--json` (stable
 verdict contract for agents/CI) · `--blockfrost <key>` (Blockfrost-compatible provider —
-**Demeter free tier by default**) · `--provider-base <url>` (provider host override, e.g.
-legacy blockfrost.io until 2027-01-31).
+**Demeter free tier by default**; env equivalent `BLOCKFROST_PROJECT_ID`) ·
+`--provider-base <url>` (provider host override, e.g. legacy blockfrost.io until
+2027-01-31; env equivalent `TX_DOCTOR_PROVIDER_BASE`).
 
 Exit codes: `0` pass/confirmed · `1` findings / verdict fail/unknown · `2` tool error.
 

@@ -106,7 +106,7 @@ cardano-tx-doctor evaluate <cborHex|file.cbor|txHash> [--network …] [--json] [
 - Human-readable table by default; `--json` emits the verdict contract (§5.6) for agents/CI.
 - Exit codes: `0` = pass/confirmed · `1` = findings / verdict fail · `2` = tool error.
 - `--network` defaults to `mainnet`; per-network Koios base URL (§4).
-- Optional `--blockfrost <key>` (Blockfrost-compatible provider — **Demeter free tier by default**; blockfrost.io closes 2027-01-31) enables: CBOR-by-hash fallback (§7.5) and mempool pending checks. `--provider-base <url>` overrides the host (legacy blockfrost.io keys until Jan 31 2027). Never required for core paths.
+- Optional `--blockfrost <key>` (Blockfrost-compatible provider — **Demeter free tier by default**; blockfrost.io closes 2027-01-31) enables: CBOR-by-hash fallback (§7.5) and mempool pending checks. `--provider-base <url>` overrides the host (legacy blockfrost.io keys until Jan 31 2027). Env equivalents `BLOCKFROST_PROJECT_ID` / `TX_DOCTOR_PROVIDER_BASE` (verified live: env key → Demeter 401 → `provider-error`; env base → Koios 404 → `gone`). Never required for core paths.
 
 ### 5.2 Files / architecture
 
