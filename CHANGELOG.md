@@ -38,6 +38,17 @@ Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: sem
   first and detects hex-string vs binary responses correctly. Pinned by
   stubbed-fetch unit tests.
 
+### Changed
+- Toolchain: TypeScript 5.9 → 7.0.2 + @types/node 22 → 26 (dependabot #3 —
+  verified: tsc clean, 65/65 units on Node 20.20.2 + 22.19.0, built-CLI live
+  check, CI green). CI actions checkout + setup-node v4 → v7 (resolves the
+  Node.js-20-deprecation annotations; the v4 actions were being force-run on
+  Node 24).
+- Production repo setup: branch protection on `main` (offline CI check
+  required; admin bypass kept for direct pushes), dependabot (weekly grouped
+  npm + actions updates incl. security fixes), PR template (test-battery +
+  read-only-invariant checklist).
+
 ### Added
 - Shutdown-aware provider errors (blockfrost.io): HTTP 410 responses and fetch
   failures now name the network's closure date and point to Demeter/keyless paths.
