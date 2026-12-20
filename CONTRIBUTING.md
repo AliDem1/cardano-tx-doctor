@@ -22,8 +22,8 @@ Requires Node ≥ 20.8.
 ```bash
 npm ci
 npm run typecheck   # tsc --noEmit
-npm test            # 55 offline unit tests (fixture-pinned, no network)
-npm run smoke       # 25 live CLI checks (mainnet/preprod/preview, read-only, keyless)
+npm test            # 65 offline unit tests (fixture-pinned, no network)
+npm run smoke       # 29 live CLI checks (mainnet/preprod/preview, read-only, keyless)
 npm run stress      # 19 stress/robustness checks (concurrency, fuzz, big txs, determinism)
 npm run build       # tsc → dist/ (bin: dist/cli.js)
 ```
