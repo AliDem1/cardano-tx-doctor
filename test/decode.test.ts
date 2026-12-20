@@ -4,7 +4,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import { transactionPrototypeFromHex } from "@meshsdk/core-cst";
-import { decodeTx, keyHashOfVkey, outputSizes, recomputeScriptDataHash } from "../src/decode.js";
+import {
+  decodeTx,
+  keyHashOfVkey,
+  outputSizes,
+  recomputeScriptDataHash,
+  hasUnmodeledBodyFields,
+  BALANCE_SAFE_BODY_KEYS,
+} from "../src/decode.js";
 import { minUtxoLovelace } from "../src/minada.js";
 import { normalizeParams } from "../src/koios.js";
 import type { ProtocolParams } from "../src/types.js";
@@ -89,4 +96,47 @@ test("decodeTx: garbage bytes throw DecodeError", () => {
 test("recomputeScriptDataHash: missing cost model → undefined (honest unverifiable)", () => {
   const p: ProtocolParams = { ...params, costModels: {} };
   assert.equal(recomputeScriptDataHash(hex, p), undefined);
+});
+
+test("hasUnmodeledBodyFields: whitelist semantics (regression: blacklist missed keys)", () => {
+  const modeledOnly = {
+    fee: "170000",
+    inputs: [{ transaction_id: "aa".repeat(32), index: 0 }],
+    outputs: [{ address: "addr_test1...", amount: { coin: "2000000" } }],
+    ttl: "1000",
+    validity_start_interval: "500",
+    collateral: [],
+    collateral_return: {},
+    total_collateral: "100",
+    mint: {},
+    withdrawals: {},
+    reference_inputs: [],
+    required_signers: [],
+    script_data_hash: "bb".repeat(32),
+  };
+  assert.equal(hasUnmodeledBodyFields(modeledOnly), false);
+  // balance-affecting fields the OLD blacklist missed (core-cst emits these names):
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, voting_proposals: [{ x: 1 }] }), true);
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, current_treasury_value: "5000000" }), true);
+  // classic complex fields:
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, certs: [{ x: 1 }] }), true);
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, voting_procedures: { v: {} } }), true);
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, donation: "1000" }), true);
+  // any unknown future-era key ⇒ complex (the whitelist guarantee a blacklist lacks):
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, some_future_field: 1 }), true);
+  // balance-irrelevant extras are safe to ignore:
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, auxiliary_data_hash: "cc".repeat(32) }), false);
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, network_id: { type: "MAINNET" } }), false);
+  // empty containers never mark a tx complex:
+  assert.equal(hasUnmodeledBodyFields({ ...modeledOnly, certs: [], donation: "" }), false);
+});
+
+test("decodeTx: the live fixture body contains only balance-safe keys", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const proto = transactionPrototypeFromHex(hex) as any;
+  const bodyKeys = Object.keys(proto.body) as string[];
+  assert.ok(bodyKeys.length > 0);
+  for (const k of bodyKeys) {
+    assert.ok(BALANCE_SAFE_BODY_KEYS.has(k), `fixture body key '${k}' outside the balance-safe whitelist`);
+  }
 });

@@ -68,6 +68,30 @@ const check = (name: string, cond: boolean, detail = ""): void => {
   else fail++;
 };
 
+// Transient-infra courtesy for the suite's OWN Koios data-gathering (section D):
+// ONE retry on transport/5xx-style failures, never on a real signal. A persistent
+// outage then surfaces as a clean red check instead of an unhandled rejection that
+// kills the run before sections E + the summary (observed 2026-12-20: Koios
+// /tx_cbor 503 outage). Mirrors the smoke suite's withInfraRetry.
+const TRANSIENT_INFRA =
+  /HTTP 429|HTTP 5\d\d|fetch failed|socket|ECONNRESET|ETIMEDOUT|EAI_AGAIN|aborted|timed out/i;
+
+async function withInfraRetry<T>(fn: () => Promise<T>, what: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (!TRANSIENT_INFRA.test(m)) throw e;
+    await sleep(3000);
+    try {
+      return await fn();
+    } catch (e2) {
+      const m2 = e2 instanceof Error ? e2.message : String(e2);
+      throw new Error(`${what} unavailable: ${m2.slice(0, 160)}`);
+    }
+  }
+}
+
 const fixtureHex = fs.readFileSync(fileURLToPath(new URL("./fixtures/tx-preprod-script.hex", import.meta.url)), "utf8").trim();
 const fixtureHash = fs.readFileSync(fileURLToPath(new URL("./fixtures/tx-preprod-script.hash", import.meta.url)), "utf8").trim();
 const zeros = "0".repeat(64);
@@ -147,28 +171,37 @@ console.log("=== C. fuzz / hostile inputs ===");
 console.log("=== D. big-tx handling (largest recent mainnet tx with CBOR) ===");
 {
   const km = new KoiosClient("mainnet");
-  const blocks = await km.blocks();
   let best: { hash: string; size: number } | null = null;
   let bestHex: string | null = null;
-  for (const b of blocks.slice(0, 12)) {
-    if (!b.hash || !b.tx_count) continue;
-    const txs = (await km.blockTxs(b.hash)) as { tx_hash: string }[];
-    const hashes = txs.slice(0, 10).map((t) => t.tx_hash);
-    if (!hashes.length) continue;
-    const infos = (await km.txInfo(hashes)) as { tx_hash: string; tx_size?: number }[];
-    for (const info of infos ?? []) {
-      if (typeof info.tx_size === "number" && (!best || info.tx_size > best.size)) {
-        const m = await km.txCbor([info.tx_hash]);
-        const hex = m.get(info.tx_hash);
-        if (hex) {
-          best = { hash: info.tx_hash, size: info.tx_size };
-          bestHex = hex;
+  let discoveryError: string | null = null;
+  try {
+    const blocks = await withInfraRetry(() => km.blocks(), "koios /blocks");
+    for (const b of blocks.slice(0, 12)) {
+      if (!b.hash || !b.tx_count) continue;
+      const txs = (await withInfraRetry(() => km.blockTxs(b.hash), "koios /block_txs")) as { tx_hash: string }[];
+      const hashes = txs.slice(0, 10).map((t) => t.tx_hash);
+      if (!hashes.length) continue;
+      const infos = (await withInfraRetry(() => km.txInfo(hashes), "koios /tx_info")) as { tx_hash: string; tx_size?: number }[];
+      for (const info of infos ?? []) {
+        if (typeof info.tx_size === "number" && (!best || info.tx_size > best.size)) {
+          const m = await withInfraRetry(() => km.txCbor([info.tx_hash]), "koios /tx_cbor");
+          const hex = m.get(info.tx_hash);
+          if (hex) {
+            best = { hash: info.tx_hash, size: info.tx_size };
+            bestHex = hex;
+          }
         }
       }
+      if (best && best.size > 8000) break; // big enough to be a meaningful stress
     }
-    if (best && best.size > 8000) break; // big enough to be a meaningful stress
+  } catch (e) {
+    discoveryError = e instanceof Error ? e.message : String(e);
   }
-  if (!best || !bestHex) {
+  if (discoveryError) {
+    // an infra outage is an honest red signal (big-tx path unverifiable) — unlike an
+    // empty sample, which is a pass-skip.
+    check("D: big-tx discovery (koios infra outage — could not verify)", false, discoveryError);
+  } else if (!best || !bestHex) {
     check("D: found a big tx with CBOR (skipped — none in sample)", true);
   } else {
     console.log(`   biggest sampled tx: ${best.hash.slice(0, 16)} size=${best.size} cborBytes=${bestHex.length / 2}`);

@@ -6,6 +6,23 @@ Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: sem
 ## [Unreleased]
 
 ### Fixed
+- Smoke + stress suites now survive provider outages: the suites' own Koios
+  data-gathering calls (mainnet/preview discovery, big-tx discovery) got the same
+  transient-infra courtesy as the CLI-invocation wrapper (one retry on 5xx/transport
+  failures) plus section-level catches, so a Koios outage degrades to a clean red
+  check carrying the error instead of an unhandled rejection that discarded every
+  result already collected (observed live 2026-12-20: mainnet `/tx_cbor` 503 outage
+  killed both suites mid-run; both now complete and report honestly).
+- Hardened the balance rule's complex-field detection from blacklist to whitelist:
+  `decode.ts` now marks a tx complex when its body carries ANY non-empty field
+  outside a verified balance-safe key set (the exact key names
+  @meshsdk/core-cst `transactionBodyToPrototype` emits, verified against its source
+  and live prototype dumps). The previous blacklist of guessed field names missed
+  `voting_proposals` and `current_treasury_value` — a governance/treasury tx could
+  have run the balance check on an incomplete model (false-`VALUE_NOT_CONSERVED`
+  risk). Pinned by two regression tests (whitelist semantics + fixture key
+  containment); balance-safe extras (`auxiliary_data_hash`, `network_id`) verified
+  conservation-neutral.
 - Removed the `INPUT_ORDER` static check: the ledger does not enforce input
   ordering (sorting is a client-side convention). Live fuzzing caught it flagging
   8 of 120 confirmed mainnet transactions — every flag a false positive. The smoke

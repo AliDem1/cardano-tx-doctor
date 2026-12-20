@@ -7,7 +7,7 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-> **Status: MVP verified** — 62/62 unit tests · 29/29 live smoke checks (mainnet/preprod/preview)
+> **Status: MVP verified** — 65/65 unit tests · 29/29 live smoke checks (mainnet/preprod/preview)
 > · 19/19 stress/robustness checks · 14/14 real-world verification round (2026-12-18; full re-verification 2026-12-19).
 > Design, evidence, and verified API facts: [SPEC.md](SPEC.md)
 
@@ -139,7 +139,7 @@ only), no wallet code paths. The doctor diagnoses; it never operates on your wal
 
 ```bash
 npm run typecheck                       # tsc --noEmit
-npm test                                # 62 offline unit tests (fixtures: real preprod script tx + captured params)
+npm test                                # 65 offline unit tests (fixtures: real preprod script tx + captured params)
 npm run smoke                           # 29 live end-to-end CLI checks across mainnet/preprod/preview (read-only, keyless)
 npm run stress                          # 19 stress/robustness checks (12-way concurrency, fuzz, big txs, determinism)
 npm run build                           # tsc → dist/ (bin: dist/cli.js — required before npm publish)

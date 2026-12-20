@@ -111,6 +111,30 @@ function isNonEmpty(v: unknown): boolean {
 }
 
 /**
+ * Body keys whose presence does NOT break an exact ADA-balance model — the balance
+ * rule may run when ONLY these keys are present. This is a WHITELIST (not a
+ * blacklist of guessed field names): any OTHER non-empty body key — `certs`,
+ * `voting_procedures`, `voting_proposals`, `current_treasury_value`, `donation`, or
+ * any future era's field — marks the tx complex and the balance rule skips itself
+ * (honesty over false confidence). Key names are exactly the ones
+ * @meshsdk/core-cst `transactionBodyToPrototype` emits (verified against its source
+ * and live prototype dumps; the previous blacklist had missed `voting_proposals`
+ * and `current_treasury_value`). `auxiliary_data_hash` and `network_id` cannot
+ * affect ADA conservation and are safe to ignore.
+ */
+export const BALANCE_SAFE_BODY_KEYS: ReadonlySet<string> = new Set([
+  "fee", "inputs", "outputs", "ttl", "validity_start_interval",
+  "collateral", "collateral_return", "total_collateral", "mint", "withdrawals",
+  "reference_inputs", "required_signers", "script_data_hash",
+  "auxiliary_data_hash", "network_id",
+]);
+
+/** True when the body carries a non-empty field outside the balance-safe set. */
+export function hasUnmodeledBodyFields(body: Record<string, unknown>): boolean {
+  return Object.entries(body).some(([k, v]) => !BALANCE_SAFE_BODY_KEYS.has(k) && isNonEmpty(v));
+}
+
+/**
  * Derive the Ed25519 key hash of a witness vkey (hex public key):
  * blake2b with a 28-byte output directly (BLAKE2b-224) — the Cardano standard for
  * key/script hashes. NOTE: blake2b-256 truncated to 28 bytes is a DIFFERENT digest
@@ -146,12 +170,9 @@ export function decodeTx(cborHex: string): DecodedTx {
   }
   const sizeBytes = hexToBytes(cborHex).length;
 
-  // Fields we don't model → balance rule skips itself (honesty over false confidence).
-  const complexKeys = [
-    "certificates", "certs", "vote_delegations", "voting_procedures", "proposals",
-    "proposed_protocol_parameters", "treasury_value", "donation", "guards", "update",
-  ];
-  let hasComplexFields = complexKeys.some((k) => isNonEmpty(body[k]));
+  // Any non-empty body key outside the balance-safe whitelist → balance rule skips
+  // itself (honesty over false confidence — see BALANCE_SAFE_BODY_KEYS).
+  let hasComplexFields = hasUnmodeledBodyFields(body);
 
   // Withdrawals: model only a flat {address: amount} map.
   let withdrawals: Record<string, bigint> | undefined;

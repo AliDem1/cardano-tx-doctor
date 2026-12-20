@@ -75,6 +75,28 @@ function run(args: string[]): RunResult {
   sleepSync(3000);
   return runOnce(args);
 }
+
+// The suite's own data-gathering Koios calls (discovery) get the same transient-infra
+// courtesy as run(): ONE retry on transport/5xx-style failures, never on a real
+// signal. A persistent infra outage then surfaces as a clean red check carrying the
+// error, instead of an unhandled rejection that discards every check result already
+// collected (observed 2026-12-20: Koios /tx_cbor 503 outage killed the suite before
+// the summary printed).
+async function withInfraRetry<T>(fn: () => Promise<T>, what: string): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (!TRANSIENT_INFRA.test(m)) throw e;
+    await sleep(3000);
+    try {
+      return await fn();
+    } catch (e2) {
+      const m2 = e2 instanceof Error ? e2.message : String(e2);
+      throw new Error(`${what} unavailable: ${m2.slice(0, 160)}`);
+    }
+  }
+}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function verdictOf(out: string): any {
   const start = out.indexOf("{");
@@ -209,33 +231,42 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
 // 10. mainnet live paths (discovered at runtime — read-only, keyless)
 {
   const koios = new KoiosClient("mainnet");
-  const blocks = await koios.blocks();
   let plain: { hash: string; hex: string } | null = null;
   let script: { hash: string; hex: string } | null = null;
-  outer: for (const b of blocks.slice(0, 20)) {
-    if (!b.hash || !b.tx_count) continue;
-    const txs = (await koios.blockTxs(b.hash)) as { tx_hash: string }[];
-    const hashes = txs.slice(0, 6).map((t) => t.tx_hash);
-    if (hashes.length === 0) continue;
-    const cborMap = await koios.txCbor(hashes);
-    for (const [h, hex] of cborMap) {
-      try {
-        const t = decodeTx(hex);
-        // "plain" for the evaluate success-path check must mean NO scripts of any kind:
-        // no witnessed plutus/native scripts AND no reference inputs (Ogmios evaluates
-        // reference-script contexts too — a tx with them can legitimately fail
-        // re-evaluation, which is honest `unknown`, not a success-path failure).
-        const scriptFree =
-          t.plutusScriptVersions.length === 0 && !t.hasNativeScripts && t.referenceInputs.length === 0;
-        if (scriptFree && !plain) plain = { hash: h, hex };
-        else if (t.plutusScriptVersions.length > 0 && !script) script = { hash: h, hex };
-      } catch {
-        /* undecodable — skip */
+  let discoveryError: string | null = null;
+  try {
+    const blocks = await withInfraRetry(() => koios.blocks(), "koios /blocks");
+    outer: for (const b of blocks.slice(0, 20)) {
+      if (!b.hash || !b.tx_count) continue;
+      const txs = (await withInfraRetry(() => koios.blockTxs(b.hash), "koios /block_txs")) as { tx_hash: string }[];
+      const hashes = txs.slice(0, 6).map((t) => t.tx_hash);
+      if (hashes.length === 0) continue;
+      const cborMap = await withInfraRetry(() => koios.txCbor(hashes), "koios /tx_cbor");
+      for (const [h, hex] of cborMap) {
+        try {
+          const t = decodeTx(hex);
+          // "plain" for the evaluate success-path check must mean NO scripts of any kind:
+          // no witnessed plutus/native scripts AND no reference inputs (Ogmios evaluates
+          // reference-script contexts too — a tx with them can legitimately fail
+          // re-evaluation, which is honest `unknown`, not a success-path failure).
+          const scriptFree =
+            t.plutusScriptVersions.length === 0 && !t.hasNativeScripts && t.referenceInputs.length === 0;
+          if (scriptFree && !plain) plain = { hash: h, hex };
+          else if (t.plutusScriptVersions.length > 0 && !script) script = { hash: h, hex };
+        } catch {
+          /* undecodable — skip */
+        }
+        if (plain && script) break outer;
       }
-      if (plain && script) break outer;
     }
+  } catch (e) {
+    discoveryError = e instanceof Error ? e.message : String(e);
   }
-  check("mainnet discovery: found txs with CBOR", Boolean(plain) || Boolean(script));
+  check(
+    "mainnet discovery: found txs with CBOR",
+    discoveryError === null && (Boolean(plain) || Boolean(script)),
+    discoveryError ?? "no decodable txs found in sample",
+  );
 
   if (plain) {
     const r = run(["status", plain.hash, "--network", "mainnet", "--json"]);
@@ -286,22 +317,28 @@ console.log(`live smoke — fixture tx ${scriptHash.slice(0, 12)}… (preprod)\n
 // 11. preview network live path
 {
   const koios = new KoiosClient("preview");
-  const blocks = await koios.blocks();
   let h: string | null = null;
-  for (const b of blocks.slice(0, 20)) {
-    if (!b.hash || !b.tx_count) continue;
-    const txs = (await koios.blockTxs(b.hash)) as { tx_hash: string }[];
-    if (txs.length > 0) {
-      h = txs[0].tx_hash;
-      break;
+  let discoveryError: string | null = null;
+  try {
+    const blocks = await withInfraRetry(() => koios.blocks(), "koios /blocks");
+    for (const b of blocks.slice(0, 20)) {
+      if (!b.hash || !b.tx_count) continue;
+      const txs = (await withInfraRetry(() => koios.blockTxs(b.hash), "koios /block_txs")) as { tx_hash: string }[];
+      if (txs.length > 0) {
+        h = txs[0].tx_hash;
+        break;
+      }
     }
+  } catch (e) {
+    discoveryError = e instanceof Error ? e.message : String(e);
   }
   if (h) {
     const r = run(["status", h, "--network", "preview", "--json"]);
     const v = verdictOf(r.out);
     check("preview status → exit 0 / pass", r.code === 0 && v?.result === "pass", `code=${r.code} result=${v?.result}`);
   } else {
-    check("preview status → skipped (no tx found in sample)", true);
+    // an infra failure is a red signal; an empty sample is an honest skip (pass).
+    check("preview status → skipped (no tx found in sample)", discoveryError === null, discoveryError ?? "");
   }
 }
 
