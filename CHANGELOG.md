@@ -6,6 +6,13 @@ Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: sem
 ## [Unreleased]
 
 ### Fixed
+- Byron-era (legacy base58) addresses no longer mis-report as undecodable:
+  core-cst's prototype conversion throws on legacy addresses, so confirmed
+  mainnet txs touching them (3 of 40 in a live sweep) were reported as
+  `STRUCTURAL_CBOR_INVALID`. `decodeTx`/`outputSizes` now fall back to direct
+  `@cardano-sdk/core` (CSL) decoding (base58 addresses, ledger-exact output
+  sizes) when the prototype path fails. Pinned by 2 regression tests against a
+  real mainnet Byron fixture.
 - Smoke + stress suites now survive provider outages: the suites' own Koios
   data-gathering calls (mainnet/preview discovery, big-tx discovery) got the same
   transient-infra courtesy as the CLI-invocation wrapper (one retry on 5xx/transport

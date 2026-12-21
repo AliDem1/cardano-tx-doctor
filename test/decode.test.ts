@@ -93,6 +93,30 @@ test("decodeTx: garbage bytes throw DecodeError", () => {
   assert.throws(() => decodeTx("de".repeat(64)), /decodable/);
 });
 
+test("decodeTx: Byron-era addresses decode via CSL fallback (regression)", () => {
+  // 2026-12-21: confirmed mainnet tx b2bdb4b3… touching legacy Byron
+  // addresses. core-cst's prototype conversion throws "Only Shelley
+  // addresses will be encoded in bech32" → previously mis-reported as
+  // STRUCTURAL_CBOR_INVALID. The CSL fallback must decode it fully.
+  const byronHex = fix("tx-mainnet-byron.hex");
+  const byronHash = fix("tx-mainnet-byron.hash");
+  const tx = decodeTx(byronHex);
+  assert.equal(tx.hash, byronHash);
+  assert.equal(tx.sizeBytes, byronHex.length / 2);
+  assert.equal(tx.fee, 248381n);
+  assert.equal(tx.inputs.length, 1);
+  assert.equal(tx.inputs[0].txId.slice(0, 8), "465a1657");
+  assert.equal(tx.inputs[0].index, 1);
+  assert.deepEqual(tx.outputs.map((o) => o.amount.coin), [219091674n, 100135663265n]);
+  assert.ok(tx.outputs[0].address.startsWith("DdzFFz"), "legacy base58 address preserved");
+  assert.equal(tx.hasComplexFields, false);
+});
+
+test("outputSizes: Byron fixture sizes via CSL fallback", () => {
+  const byronHex = fix("tx-mainnet-byron.hex");
+  assert.deepEqual(outputSizes(byronHex), [84n, 57n]);
+});
+
 test("recomputeScriptDataHash: missing cost model → undefined (honest unverifiable)", () => {
   const p: ProtocolParams = { ...params, costModels: {} };
   assert.equal(recomputeScriptDataHash(hex, p), undefined);

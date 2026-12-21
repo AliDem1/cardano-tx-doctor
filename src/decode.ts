@@ -150,7 +150,7 @@ export function keyHashOfVkey(vkeyHex: string): string {
   return hex;
 }
 
-export function decodeTx(cborHex: string): DecodedTx {
+function decodeViaPrototype(cborHex: string): DecodedTx {
   let proto: Proto;
   try {
     proto = transactionPrototypeFromHex(cborHex) as unknown as Proto;
@@ -273,6 +273,167 @@ export function decodeTx(cborHex: string): DecodedTx {
 }
 
 /**
+ * Decode directly via @cardano-sdk/core (CSL) when core-cst's prototype
+ * conversion fails. The prototype path calls `address().toBech32()`, which
+ * throws on Byron-era (legacy) addresses — verified live 2026-12-21: 3 of 40
+ * confirmed mainnet txs carried Byron addresses and previously mis-reported
+ * as STRUCTURAL_CBOR_INVALID. Addresses use bech32 when possible, base58
+ * (legacy) otherwise; the rules only need coin + serialized sizes from
+ * outputs, so this fallback is lossless for phase-1. Witnesses of Byron
+ * inputs are legacy bootstraps (not Shelley vkeys) — vkeyHashes therefore
+ * come from vkeys only.
+ */
+const REDEEMER_TAG_NAMES: Record<number, string> = {
+  0: "SPEND", 1: "MINT", 2: "CERT", 3: "REWARD", 4: "VOTE", 5: "VOTING_PROPOSAL",
+};
+
+function cslAddressToString(addr: any): string {
+  try {
+    return String(addr.toBech32());
+  } catch {
+    // Byron-era (legacy) addresses are not bech32-encodable — base58 is their
+    // canonical form (matches what Koios reports as payment_addr.bech32).
+    try { return String(addr.toBase58()); } catch { return String(addr.toBytes?.() ?? "?"); }
+  }
+}
+
+function cslAmountToAmount(amount: any): Amount {
+  const coin = BigInt(String(amount.coin().toString()));
+  const ma = amount.multiasset?.();
+  if (!ma) return { coin };
+  const multiasset: Record<string, Record<string, bigint>> = {};
+  for (const [assetId, qty] of ma) {
+    const id = String(assetId); // hex: 56-char policy id + asset name
+    (multiasset[id.slice(0, 56)] ??= {})[id.slice(56)] = BigInt(String(qty.toString()));
+  }
+  return { coin, multiasset };
+}
+
+function cslRefToTxRef(ref: any): TxRef {
+  const txId = String(ref.transactionId().toString());
+  const index = Number(ref.index());
+  return { txId, index, ref: `${txId}#${index}` };
+}
+
+function cslTxOutToTxOutput(out: any): TxOutput {
+  return { address: cslAddressToString(out.address()), amount: cslAmountToAmount(out.amount()) };
+}
+
+function decodeViaCsl(cborHex: string): DecodedTx {
+  const t: any = (Transaction as any).fromCbor(cborHex);
+  const b: any = t.body();
+  const ws: any = t.witnessSet();
+
+  let hash = "";
+  try { hash = String(resolveTxHash(cborHex)); } catch { /* stays "" */ }
+  const sizeBytes = hexToBytes(cborHex).length;
+
+  // Complex-field detection mirroring the prototype whitelist semantics:
+  // certs / votes / proposals / treasury / donation / guards break the ADA
+  // balance model → skip the balance rule (honest note).
+  const sizeOf = (opt: any): number => (opt ? Number(opt.size?.() ?? 0) : 0);
+  let hasComplexFields =
+    sizeOf(b.certs?.()) > 0 ||
+    b.votingProcedures?.() !== undefined ||
+    sizeOf(b.proposalProcedures?.()) > 0 ||
+    b.currentTreasuryValue?.() !== undefined ||
+    b.donation?.() !== undefined ||
+    b.guards?.() !== undefined;
+
+  // Withdrawals: flat reward-account → coin map.
+  let withdrawals: Record<string, bigint> | undefined;
+  const w = b.withdrawals?.();
+  if (w) {
+    withdrawals = {};
+    for (const [account, coin] of w) {
+      try {
+        withdrawals[cslAddressToString(account)] = BigInt(String(coin.toString()));
+      } catch {
+        hasComplexFields = true;
+        withdrawals = undefined;
+        break;
+      }
+    }
+  }
+
+  const cr = b.collateralReturn?.();
+  const collateralReturn = cr ? cslTxOutToTxOutput(cr) : undefined;
+
+  const vkeyHashes: string[] = [];
+  for (const vk of ws.vkeys?.()?.values?.() ?? []) {
+    try { vkeyHashes.push(keyHashOfVkey(String(vk.vkey().toHex()))); } catch { /* skip */ }
+  }
+  const plutusScriptVersions = ([1, 2, 3] as const).filter((v) => sizeOf(ws[`plutusV${v}Scripts`]?.()) > 0) as number[];
+  const redeemers: RedeemerInfo[] = [];
+  for (const r of ws.redeemers?.()?.values?.() ?? []) {
+    try {
+      redeemers.push({
+        tag: REDEEMER_TAG_NAMES[Number(r.tag())] ?? String(r.tag()),
+        index: Number(r.index()),
+        mem: BigInt(String(r.exUnits().mem().toString())),
+        steps: BigInt(String(r.exUnits().steps().toString())),
+      });
+    } catch { /* skip unparseable redeemer */ }
+  }
+
+  const mint = b.mint?.();
+  return {
+    hex: cborHex,
+    hash,
+    sizeBytes,
+    fee: BigInt(String(b.fee().toString())),
+    ttl: b.ttl?.() !== undefined ? BigInt(String(b.ttl().toString())) : undefined,
+    validityStart: b.validityStartInterval?.() !== undefined ? BigInt(String(b.validityStartInterval().toString())) : undefined,
+    inputs: [...b.inputs().values()].map(cslRefToTxRef),
+    referenceInputs: b.referenceInputs?.() ? [...b.referenceInputs().values()].map(cslRefToTxRef) : [],
+    collateral: b.collateral?.() ? [...b.collateral().values()].map(cslRefToTxRef) : [],
+    ...(collateralReturn ? { collateralReturn } : {}),
+    ...(b.totalCollateral?.() !== undefined ? { totalCollateral: BigInt(String(b.totalCollateral().toString())) } : {}),
+    outputs: b.outputs().map(cslTxOutToTxOutput),
+    ...(mint
+      ? {
+          mint: (() => {
+            const m: Record<string, Record<string, bigint>> = {};
+            for (const [assetId, qty] of mint) {
+              const id = String(assetId);
+              (m[id.slice(0, 56)] ??= {})[id.slice(56)] = BigInt(String(qty.toString()));
+            }
+            return m;
+          })(),
+        }
+      : {}),
+    ...(withdrawals ? { withdrawals } : {}),
+    hasComplexFields,
+    ...(sizeOf(b.requiredSigners?.()) > 0
+      ? {
+          requiredSigners: [...b.requiredSigners().values()].map((s: any) => {
+            try { return String(s.toHex()); } catch { return String(s); }
+          }),
+        }
+      : {}),
+    ...(b.scriptDataHash?.() !== undefined ? { scriptDataHash: String(b.scriptDataHash().toString()) } : {}),
+    plutusScriptVersions,
+    hasNativeScripts: sizeOf(ws.nativeScripts?.()) > 0,
+    vkeyHashes,
+    redeemers,
+    ...(typeof t.isValid === "function" ? { isPrototypeValid: Boolean(t.isValid()) } : {}),
+  };
+}
+
+/** Prototype path first; CSL fallback when Byron-era addresses break it. */
+export function decodeTx(cborHex: string): DecodedTx {
+  try {
+    return decodeViaPrototype(cborHex);
+  } catch (protoErr) {
+    try {
+      return decodeViaCsl(cborHex);
+    } catch {
+      throw protoErr; // genuinely undecodable — keep the original error
+    }
+  }
+}
+
+/**
  * Ledger-exact serialized size (bytes) of each transaction output.
  * The Mesh TransactionOutput wrapper's toCbor() is the exact TxOut encoding;
  * toCore() returns a plain object without serialization methods (verified live).
@@ -280,11 +441,18 @@ export function decodeTx(cborHex: string): DecodedTx {
  * of a confirmed on-chain transaction.
  */
 export function outputSizes(cborHex: string): bigint[] {
-  const proto = transactionPrototypeFromHex(cborHex) as unknown as Proto;
-  return (proto.body?.outputs ?? []).map((o) => {
-    const csl = (transactionOutputPrototypeToCardano as any)(o);
-    return BigInt(csl.toCbor().length / 2);
-  });
+  try {
+    const proto = transactionPrototypeFromHex(cborHex) as unknown as Proto;
+    return (proto.body?.outputs ?? []).map((o) => {
+      const csl = (transactionOutputPrototypeToCardano as any)(o);
+      return BigInt(csl.toCbor().length / 2);
+    });
+  } catch {
+    // Byron-era addresses break the prototype conversion (see decodeViaCsl);
+    // CSL TxOut.toCbor() gives the same ledger-exact size.
+    const t: any = (Transaction as any).fromCbor(cborHex);
+    return t.body().outputs().map((o: any) => BigInt(o.toCbor().length / 2));
+  }
 }
 
 /**

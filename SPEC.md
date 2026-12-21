@@ -3,7 +3,7 @@
 Node-faithful transaction verdicts, lifecycle forensics & fix triage for Cardano.
 CLI-first, keyless where possible, agent-ready JSON. **Diagnoses; never moves funds.**
 
-**Status: MVP verified end-to-end (2026-12-18, full re-verification 2026-12-19)** — 65/65 offline unit tests,
+**Status: MVP verified end-to-end (2026-12-18, full re-verification 2026-12-21)** — 67/67 offline unit tests,
 29/29 live smoke checks (mainnet/preprod/preview), 19/19 stress/robustness checks,
 a 14/14 real-world verification round (random fresh mainnet tx through all commands,
 verdicts cross-checked against raw Koios via an independent HTTP stack, crafted
@@ -92,6 +92,7 @@ cardano-debug-mcp lacks.
 | Koios `tx_size` (tx_info) vs `/tx_cbor` length: the CBOR length runs exactly **+1 byte** on **125/125** sampled confirmed mainnet txs (storage artifact). `tx_size` is the ledger's fee basis — exact-minimum-fee txs satisfy `fee == minFeeB + minFeeA×tx_size` precisely; the tx_size rule flagged **0/125** vs **8/125** false positives from CBOR length → fee/size rules use `tx_size` when available (CBOR length for drafts) | live scan 2026-12-20 |
 | @meshsdk/core-cst `transactionBodyToPrototype` emits EXACTLY: fee, inputs, outputs, ttl, validity_start_interval, certs, withdrawals, auxiliary_data_hash, mint, script_data_hash, collateral, required_signers, network_id, collateral_return, total_collateral, reference_inputs, voting_procedures, voting_proposals, current_treasury_value, donation (and throws on `guards`). Balance-complexity detection is a WHITELIST of these minus balance-affecting ones — the old guessed blacklist had missed `voting_proposals` and `current_treasury_value` | source reading + 50-tx preprod/preview prototype survey 2026-12-20 |
 | 50 confirmed preprod+preview txs through the FULL phase-1 rule set (whitelist build): 0 false positives, 0 errors; observed body keys all balance-safe; `network_id` absent on all 51 txs surveyed (fixture incl.) | live sweep 2026-12-20 |
+| Byron-era (legacy base58) addresses break core-cst's prototype conversion (`address().toBech32()` throws) — txs touching them were mis-reported as `STRUCTURAL_CBOR_INVALID`. `decodeTx`/`outputSizes` now fall back to direct `@cardano-sdk/core` (CSL) decoding on prototype failure (base58 addresses, same ledger-exact sizes); Byron bootstrap witnesses don't feed `vkeyHashes`. 3 of 40 confirmed mainnet txs carried Byron addresses — all decode cleanly via the fallback | live 40-tx mainnet sweep 2026-12-21 (0 decode errors, 0 false positives) |
 
 ## 5. Design
 
@@ -256,7 +257,7 @@ deliberate differentiator for agent adoption (an agent can be pointed at it with
 6. ✅/⚠ `evaluateTransaction`: forwarding verified keyless (structured errors, budgets schema); **historical-tx happy path NOT achievable keylessly** (inline-datum context, 3110) → honest `unknown` verdict shipped; budget happy-path deferred to V2 devnet CI (see §5.4)
 7. ✅ min-ADA calibrated: CIP-55 formula `(160+size)×4310` verified on **660 live mainnet outputs across repeated runs (353 + 307), 0 violations** (sizes 37–88 B; tightest margin across runs: 930 lovelace at size 37 — a true boundary case) + worked-example vector (67 B → 978,370) + datum-aware encoding check (213 B with datum vs 74 B stripped)
 8. ✅ Scaffold smoke: install, `tsc --noEmit` green, `--help`, exit codes 0/1/2 verified live
-9. ✅ Unit tests: **65/65 green** (rules incl. TTL boundary + reference-inputs surcharge note, taxonomy, minada, decode, forensics incl. provider-error honesty, evaluate, state-membership, fee-manipulation regressions with exact hand-verified numbers + zero-findings positive control, provider-client encoding/hints via stubbed fetch, balance-whitelist regressions (voting_proposals/current_treasury_value/unknown-key ⇒ complex) — offline, fixture-pinned)
+9. ✅ Unit tests: **67/67 green** (rules incl. TTL boundary + reference-inputs surcharge note, taxonomy, minada, decode, forensics incl. provider-error honesty, evaluate, state-membership, fee-manipulation regressions with exact hand-verified numbers + zero-findings positive control, provider-client encoding/hints via stubbed fetch, balance-whitelist regressions (voting_proposals/current_treasury_value/unknown-key ⇒ complex), Byron-era CSL-fallback decode regressions — offline, fixture-pinned)
 10. ✅ Live smoke: **29/29 green** — status/explain/evaluate on **mainnet + preprod + preview**; phase-2 **success path verified live** (plain mainnet tx → evaluated, empty budgets, pass); bad-provider-key → `provider-error`; `--provider-base` wiring differential (Koios 404 → `gone` vs Demeter 401 → `provider-error`); invalid `--network` → parseable error verdict; human rendering (status/explain/evaluate); `--version`; JSON + human; failure codes; exit codes 0/1/2; inline-hex + file + hash sources; missing-file tool error
 11. ⬜ Yaci devnet E2E in CI (contention-lab workflow pattern) — V2, carries the §7.6 budget happy-path
 12. ⬜ Fee formula w/ reference-scripts surcharge (`minFeeReferenceScripts`) — not modeled; explain adds an explicit note when reference inputs are present
