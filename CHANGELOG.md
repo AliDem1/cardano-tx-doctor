@@ -46,7 +46,8 @@ Loosely follows [Keep a Changelog](https://keepachangelog.com/); versioning: sem
   stubbed-fetch unit tests.
 
 ### Changed
-- Toolchain: TypeScript 5.9 → 7.0.2 + @types/node 22 → 26 (dependabot #3 —
+- Toolchain: TypeScript 5.9 → 7.1.2 + @types/node 22 → 26 (dependabot #3, then
+  #1: 7.0.2 → 7.1.2 —
   verified: tsc clean, 65/65 units on Node 20.20.2 + 22.19.0, built-CLI live
   check, CI green). CI actions checkout + setup-node v4 → v7 (resolves the
   Node.js-20-deprecation annotations; the v4 actions were being force-run on
